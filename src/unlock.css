@@ -1,0 +1,174 @@
+.gate {
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+  min-height: 100dvh;
+  max-width: none;
+  background: #f1f4fa;
+}
+.unlock {
+  width: min(868px, 100%);
+  display: grid;
+  grid-template-columns: 39% minmax(0, 1fr);
+  min-height: 463px;
+  border-radius: 20px;
+  box-shadow: 0 20px 54px #13285e15;
+  background: white;
+  overflow: hidden;
+}
+.art {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: white;
+  background: #1638ab;
+  position: relative;
+  overflow: hidden;
+  padding: 32px;
+}
+.art .contours {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  stroke-width: 1;
+}
+.wordmark,
+.viewer-label {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  position: relative;
+  z-index: 1;
+}
+.wordmark {
+  font-size: 27px;
+  font-weight: 680;
+  letter-spacing: -0.04em;
+}
+.wordmark img {
+  width: 40px;
+  filter: brightness(0) invert(1);
+}
+.viewer-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #e3edff;
+}
+.unlock form {
+  padding: 54px 58px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.unlock h1 {
+  font-size: 27px;
+  letter-spacing: -0.036em;
+  line-height: 1.25;
+}
+.unlock p {
+  font-size: 14px;
+  color: #586580;
+  line-height: 1.6;
+  margin: 12px 0 30px;
+  max-width: 355px;
+}
+.credential {
+  border: 1px solid #cdd4e0;
+  border-radius: 9px;
+  height: 47px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 14px;
+  margin: 8px 0 0;
+  gap: 10px;
+  color: #53617a;
+}
+.credential:focus-within {
+  border-color: #3761e9;
+  outline: 3px solid #e2ebff;
+}
+.credential input:not([type='checkbox']) {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  border: 0;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #1b2640;
+}
+.unlock button.enter {
+  margin: 18px 0 20px;
+  height: 45px;
+  gap: 12px;
+  font-size: 14px;
+  border-radius: 9px;
+}
+.unlock button.enter:disabled {
+  opacity: 1;
+  background: #465fbd;
+  border-color: #465fbd;
+}
+.unlock small {
+  color: #616e84;
+}
+.gateError {
+  font-size: 12.5px;
+  color: #992b32;
+  margin-top: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  line-height: 1.5;
+}
+@media (max-width: 760px) {
+  .unlock form {
+    padding: 38px 30px;
+  }
+  .unlock {
+    grid-template-columns: 31% minmax(0, 1fr);
+  }
+  .art {
+    padding: 24px 16px;
+  }
+}
+@media (max-width: 600px) {
+  .gate {
+    padding: 16px;
+  }
+  .unlock {
+    display: block;
+    max-width: 406px;
+    border-radius: 16px;
+  }
+  .art {
+    height: 132px;
+    padding: 21px 24px;
+  }
+  .art .contours {
+    width: 70%;
+    left: 41%;
+    height: 146%;
+    top: -36%;
+    mask-image: linear-gradient(to right, transparent 0%, black 42%);
+  }
+  .wordmark {
+    font-size: 24px;
+  }
+  .viewer-label {
+    font-size: 11px;
+  }
+  .unlock form {
+    padding: 32px 24px;
+  }
+  .unlock h1 {
+    font-size: 23px;
+  }
+  .unlock p {
+    margin-bottom: 24px;
+  }
+  .credential input:not([type='checkbox']) {
+    font-size: 16px;
+  }
+}
