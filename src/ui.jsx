@@ -23,7 +23,7 @@ import {
 import countries from 'i18n-iso-countries'
 import en from 'i18n-iso-countries/langs/en.json'
 countries.registerLocale(en)
-export const money = 'Total Value in USD (Exchange)',
+export const usd = 'Total Value in USD (Exchange)',
   country = 'Foreign Country',
   exp = 'Exporter Names',
   bill = 'Bill No.',
@@ -83,7 +83,8 @@ export const grains = {
   year: 'Yearly',
 }
 export const names = {
-  [money]: 'Value (USD)',
+  [inr]: 'FOB (INR)',
+  [usd]: 'Value (USD)',
   [country]: 'Destination',
   [exp]: 'Exporter',
   [dates]: 'Bill date',
@@ -100,8 +101,33 @@ export const num = (v, d = 2, fix = 0) =>
   v == null
     ? '—'
     : Number(v).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: fix })
-export const compact = (v, dp = 2) =>
-  v == null ? '—' : Number(v).toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: dp })
+const currency = (symbol) => (symbol === '₹' ? 'INR' : 'USD')
+const locale = (symbol) => (symbol === '₹' ? 'en-IN' : 'en-US')
+export const amount = (v, symbol) =>
+  v == null
+    ? '—'
+    : new Intl.NumberFormat(locale(symbol), { style: 'currency', currency: currency(symbol) }).format(v)
+export function compact(v, dp = 2, symbol = '') {
+  if (v == null) return '—'
+  const n = Number(v)
+  if (symbol === '₹') {
+    const [divisor, suffix] =
+      Math.abs(n) >= 1e7 ? [1e7, ' cr'] : Math.abs(n) >= 1e5 ? [1e5, ' lakh'] : [1, '']
+    return (
+      new Intl.NumberFormat('en-IN', {
+        style: 'currency',
+        currency: 'INR',
+        minimumFractionDigits: 0,
+        maximumFractionDigits: dp,
+      }).format(n / divisor) + suffix
+    )
+  }
+  return n.toLocaleString('en-US', {
+    ...(symbol ? { style: 'currency', currency: currency(symbol), minimumFractionDigits: 0 } : {}),
+    notation: 'compact',
+    maximumFractionDigits: dp,
+  })
+}
 export const day = (v, year = true) =>
   v
     ? new Date(String(v).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', {
@@ -152,7 +178,7 @@ export const period = (v, g) =>
           : g && g != 'value'
             ? day(v)
             : String(v)
-export const cash = (c) => (c?.name === money ? '$' : c?.name === inr ? '₹' : '')
+export const cash = (c) => (c?.name === inr ? '₹' : c?.name === usd ? '$' : '')
 export const timeKey = (c) => c?.type === 'date'
 export const idOf = (r) => r._src + ':' + r._row
 export function useDebounce(val, ms = 260) {
@@ -366,7 +392,7 @@ export function Cell({ c, v, full = false }) {
     )
   }
   if (c.type === 'date') return day(v) + (String(v).length > 10 ? ' ' + String(v).slice(11, 19) : '')
-  if (c.type === 'number') return cash(c) ? cash(c) + num(v, 2, 2) : num(v, 8)
+  if (c.type === 'number') return cash(c) ? amount(v, cash(c)) : num(v, 8)
   if (c.name === bill) return <span className="bill">{v}</span>
   if ([exp, 'Importer Names', 'Indian Port', 'Foreign Port', 'Region'].includes(c.name)) return title(v)
   if (c.name === 'HS Code') return <span className="code">{v}</span>
@@ -405,7 +431,8 @@ export function Cards({ data, cards, onOpen }) {
       {cards.map((m, i) => {
         const Icon = [ChartNoAxesCombined, FileText, Factory, Globe2][i],
           color = ['#3866f6', '#8552ec', '#00a483', '#e98526'][i],
-          v = data?.stats?.[i]
+          v = data?.stats?.[i],
+          exact = m.prefix ? amount(v, m.prefix) : num(v, 6)
         return (
           <button
             className="metric"
@@ -415,7 +442,7 @@ export function Cards({ data, cards, onOpen }) {
             title={
               m.label +
               ' • ' +
-              (v == null ? 'No value' : (m.prefix || '') + num(v, 6)) +
+              (v == null ? 'No value' : exact) +
               (data?.spark?.length ? ' • By ' + data.grain : '')
             }
           >
@@ -429,7 +456,9 @@ export function Cards({ data, cards, onOpen }) {
                   ? '…'
                   : v == null
                     ? '—'
-                    : (m.prefix || '') + (Math.abs(Number(v)) >= 1e6 ? compact(v, 3) : num(v))}
+                    : Math.abs(Number(v)) >= (m.prefix === '₹' ? 1e5 : 1e6)
+                      ? compact(v, m.prefix === '₹' ? 2 : 3, m.prefix)
+                      : exact}
               </strong>
             </div>
             {data?.spark?.length > 1 && (
@@ -447,15 +476,17 @@ export function defaults(s) {
     get = (n) => cols.find((c) => c.name === n),
     date = cols.find(timeKey)?.key || '',
     byName = (n) => get(n)?.key
-  const trade = [money, bill, exp, country].every(get) && get(money).type === 'number'
-  const value = trade
-    ? get(money)
-    : cols.find((c) => c.type === 'number' && !/year|rate|quantity| in fc/i.test(c.name))
+  const primaryCurrency = [inr, usd].map(get).find((c) => c?.type === 'number')
+  const trade = Boolean(primaryCurrency && [bill, exp, country].every(get))
+  const value =
+    primaryCurrency ||
+    cols.find((c) => c.type === 'number' && !/year|rate|quantity| in fc/i.test(c.name))
+  const secondaryCurrency = get(usd)
   const dim = trade ? get(country) : cols.find((c) => c.type === 'text') || first
   const measure = value ? { agg: 'sum', key: value.key } : { agg: 'count' }
   const cards = trade
     ? [
-        { ...measure, label: 'Total value (USD)', prefix: '$' },
+        { ...measure, label: 'Total ' + short(value), prefix: cash(value) },
         ...[bill, exp, country].map((n, i) => ({
           key: byName(n),
           agg: 'distinct',
@@ -466,8 +497,8 @@ export function defaults(s) {
         { agg: 'count', label: 'Total rows' },
         ...(value
           ? [
-              { ...measure, label: 'Total ' + value.name },
-              { key: value.key, agg: 'avg', label: 'Average ' + value.name },
+              { ...measure, label: 'Total ' + value.name, prefix: cash(value) },
+              { key: value.key, agg: 'avg', label: 'Average ' + value.name, prefix: cash(value) },
             ]
           : []),
         ...cols
@@ -480,7 +511,7 @@ export function defaults(s) {
     exp,
     country,
     'HS Code',
-    money,
+    primaryCurrency?.name,
     'Mode',
     'Indian Port',
     'Product Description',
@@ -488,7 +519,7 @@ export function defaults(s) {
     'Foreign Port',
     'Quantity',
     'Unit Quantity',
-    inr,
+    ...(primaryCurrency?.name === inr ? [usd] : []),
     'Region',
   ]
     .map(byName)
@@ -498,6 +529,9 @@ export function defaults(s) {
     groups: [{ key: dim.key, grain: 'value' }],
     metrics: [
       measure,
+      ...(value?.name === inr && secondaryCurrency?.type === 'number'
+        ? [{ key: secondaryCurrency.key, agg: 'sum' }]
+        : []),
       ...(value ? [{ agg: 'count' }] : []),
       ...(trade ? [{ agg: 'distinct', key: byName(bill) }] : []),
     ],

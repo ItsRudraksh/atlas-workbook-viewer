@@ -33,13 +33,13 @@ import {
   period,
   day,
   num,
+  amount,
   compact,
   grains,
   aggs,
   timeKey,
   title,
   short,
-  money,
   exp,
   bill,
   country,
@@ -115,7 +115,7 @@ function val(m, cols, v, small = false) {
   if (['min', 'max'].includes(m.agg) && c?.type !== 'number')
     return c?.type === 'date' ? day(v) : String(v)
   const prefix = ['count', 'filled', 'missing', 'distinct', 'var_pop'].includes(m.agg) ? '' : cash(c)
-  return prefix + (small ? compact(v) : num(v, prefix ? 2 : 5, prefix ? 2 : 0))
+  return small ? compact(v, 2, prefix) : prefix ? amount(v, prefix) : num(v, 5)
 }
 function groupLabel(g, c, v) {
   return v == null
@@ -169,7 +169,7 @@ function Plot({ labels, values, kind = 'bar', prefix = '', onPick, caption }) {
     const value = {
       type: 'value',
       splitLine: { lineStyle: { color: '#e8ecf3', type: 'dashed' } },
-      axisLabel: { formatter: (v) => prefix + compact(v, 1), fontSize: 11, color: '#637085' },
+      axisLabel: { formatter: (v) => compact(v, 1, prefix), fontSize: 11, color: '#637085' },
     }
     const cat = {
       type: 'category',
@@ -230,7 +230,7 @@ function Plot({ labels, values, kind = 'bar', prefix = '', onPick, caption }) {
             return (
               labels[i].slice(0, 65) +
               '\n' +
-              (values[i] == null ? 'No value' : prefix + num(values[i], 5))
+              (values[i] == null ? 'No value' : prefix ? amount(values[i], prefix) : num(values[i], 5))
             )
           },
         },
@@ -902,7 +902,9 @@ export function Quality({ q, cols, selected, drill, changeView }) {
                                   ? '—'
                                   : c.type === 'date'
                                     ? day(r[k])
-                                    : num(r[k], 5)}
+                                    : cash(c)
+                                      ? amount(r[k], cash(c))
+                                      : num(r[k], 5)}
                             </td>
                           ),
                         )}

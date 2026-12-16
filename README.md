@@ -6,6 +6,8 @@ This is the read-only version of Atlas. Recipients can explore both worksheets, 
 
 The Windows app handles uploads and any optional Elasticsearch connection. This site does not connect to the Windows app. Publishing a new workbook requires a new snapshot.
 
+For the February export workbook, the headline, Explorer, charts, rankings and first pivot measure use the recorded `FOB in INR` field. INR values use Indian digit grouping. The supplied USD field remains available for comparison in pivots, charts and exports. Exports retain the source column names and recorded values.
+
 ## Access
 
 Send the HTTPS link and the contents of the access code file through separate channels. The 43-character code is a random 256-bit key. Treat it as confidential. The encrypted file can be downloaded publicly. Anyone with the code can recover every field in the published worksheets, including contact details. There are no individual user accounts. Exported CSV files contain readable data. Locking the page after 30 minutes of inactivity does not erase downloads.
