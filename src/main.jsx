@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  Globe2,
   Table2,
   ChartNoAxesCombined,
   PanelsTopLeft,
@@ -75,10 +76,12 @@ import {
 } from './tools'
 import { Overview, Pivot, Quality } from './reports'
 import './style.css'
+import { Directory, directoryAvailable } from './directory'
 import { Unlock } from './unlock'
 import { lock, saveLocal, readLocal } from './session'
 
 const nav = [
+  ['directory', Globe2, 'Directory', 'Trade directory'],
   ['explorer', Table2, 'Explorer', 'Data explorer'],
   ['overview', ChartColumn, 'Overview', 'Overview'],
   ['pivot', PanelsTopLeft, 'Pivot table', 'Pivot table'],
@@ -104,7 +107,8 @@ function initial(s) {
     q: def.query,
     visible: def.visible,
     sort: { sort: '', desc: false },
-    view: 'explorer',
+    view: directoryAvailable(cols) ? 'directory' : 'explorer',
+    directoryPath: [],
     dense: false,
     pivot: def.pivot,
     conf: {
@@ -118,7 +122,7 @@ function initial(s) {
     },
   }
 }
-function Header({ view, go, show, has }) {
+function Header({ view, go, show, has, hasDirectory }) {
   return (
     <header>
       <div className="top">
@@ -128,7 +132,15 @@ function Header({ view, go, show, has }) {
         </button>
         <nav>
           {nav.map(([v, I, t]) => (
-            <button key={v} className={view === v ? 'active' : ''} disabled={!has} onClick={() => go(v)}>
+            <button
+              key={v}
+              className={view === v ? 'active' : ''}
+              disabled={!has || (v === 'directory' && !hasDirectory)}
+              title={
+                v === 'directory' && !hasDirectory ? 'Trade fields unavailable on this sheet' : undefined
+              }
+              onClick={() => go(v)}
+            >
               <I />
               {t}
             </button>
@@ -309,7 +321,7 @@ function App() {
   const input = useRef(),
     scrollRef = useRef()
   const close = () => show('')
-  const { view = 'explorer', q, sort, visible, dense, pivot, conf } = state || {}
+  const { view = 'explorer', q, sort, visible, dense, pivot, conf, directoryPath } = state || {}
   const sheets = lib?.sheets || [],
     selected = q ? q.ids.map((id) => sheets.find((s) => s.id === id)).filter(Boolean) : [],
     s = selected[0],
@@ -352,6 +364,7 @@ function App() {
   }, [delayed])
   const go = (v) => {
     if (!s) return
+    if (v === 'directory' && q.directoryScope) change({ directoryScope: null })
     set({ view: v })
     expand(false)
     window.scrollTo(0, 0)
@@ -409,7 +422,7 @@ function App() {
     note('')
   }
   function clear() {
-    change({ ...df.query, ids: q.ids, constraints: [], selection: [] })
+    change({ ...df.query, ids: q.ids, constraints: [], selection: [], directoryScope: null })
     set({ sort: { sort: '', desc: false } })
   }
   function drill(fs) {
@@ -471,6 +484,7 @@ function App() {
     if (q.start || q.end) chips.push([range(q.start, q.end), () => change({ start: '', end: '' })])
     if (q.selection?.length)
       chips.push([q.selection.length + ' selected rows', () => change({ selection: [] })])
+    if (q.directoryScope) chips.push([q.directoryScope.label, () => change({ directoryScope: null })])
     if (q.scope || q.mode !== 'all')
       chips.push([
         modes[q.mode] + ' · ' + (find(q.scope)?.name || 'All fields'),
@@ -565,7 +579,7 @@ function App() {
   ) : null
   return (
     <>
-      <Header view={view} go={go} show={show} has={!!s} />
+      <Header view={view} go={go} show={show} has={!!s} hasDirectory={directoryAvailable(cols)} />
       <main>
         {error && <ErrorBox text={error} retry={init} close={() => fail('')} />}
         {notice && (
@@ -625,10 +639,12 @@ function App() {
                   <Bookmark />
                   <span>Save view</span>
                 </button>
-                <button className="dark" onClick={() => show('export')}>
-                  <Download />
-                  Export
-                </button>
+                {view !== 'directory' && (
+                  <button className="dark" onClick={() => show('export')}>
+                    <Download />
+                    Export
+                  </button>
+                )}
               </div>
             </div>
             {showRecords && <Cards data={data} cards={df.cards} onOpen={openCard} />}
@@ -697,6 +713,17 @@ function App() {
                   )
                 ))}
             </section>
+            {view === 'directory' && (
+              <Directory
+                q={q}
+                path={directoryPath || []}
+                setPath={(directoryPath) => set({ directoryPath })}
+                openRows={(path, label) => {
+                  change({ directoryScope: { path, label } })
+                  go('explorer')
+                }}
+              />
+            )}
             {view === 'overview' && (
               <Overview
                 {...{ q, cols, conf, drill, openPivot }}

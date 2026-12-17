@@ -1,5 +1,6 @@
 import { summary, breakdown, profile } from './metrics.js'
 import { filterRows, sortRows, facets } from './search.js'
+import { createDirectory, directoryReport, filterDirectory } from './directory-data.js'
 let sheets = [],
   scopeCache = null
 async function init(data) {
@@ -33,6 +34,7 @@ function getScope(p) {
     p.end,
     p.selection,
     p.dups,
+    p.directoryScope?.path,
   ])
   if (scopeCache?.sig === sig) return scopeCache
   const selected = p.ids.map((id) => sheets.find((s) => s.meta.id === id))
@@ -57,7 +59,8 @@ function getScope(p) {
             return r
           })
         })
-  const rows = filterRows(all, columns, p)
+  const matching = filterRows(all, columns, p)
+  const rows = p.directoryScope ? filterDirectory(matching, columns, p.directoryScope.path) : matching
   scopeCache = {
     sig,
     columns,
@@ -76,7 +79,42 @@ function records(scope, p) {
 }
 function exportBlob(scope, p) {
   let names, rows
-  if (p.spec) {
+  if (p.directory) {
+    const report = directoryReport(directoryIndex(scope), p.directory, true)
+    names = [
+      'Destination',
+      'Buyer',
+      'Supplier',
+      'Buyer identity status',
+      'Supplier identity status',
+      'FOB in INR',
+      'Shipment lines',
+      'Distinct bill numbers',
+      'Named buyer groups',
+      'Named supplier groups',
+      'Buyer withheld lines',
+      'Buyer unavailable lines',
+    ]
+    const groups = report.trail.length === 3 ? [report.trail[2]] : report.items
+    rows = groups.map((group) => {
+      const { stats } = group
+      const [country, buyer, supplier] = [...report.trail.slice(0, 2), group]
+      return [
+        country.label,
+        buyer?.label,
+        supplier?.label,
+        buyer?.type,
+        supplier?.type,
+        stats.fob,
+        stats.rows,
+        stats.bills,
+        stats.buyers,
+        stats.suppliers,
+        stats.withheld,
+        stats.unidentified,
+      ]
+    })
+  } else if (p.spec) {
     const report = breakdown(scope.rows, scope.columns, p.spec, true)
     names = report.names
     rows = report.rows
@@ -103,7 +141,8 @@ function exportBlob(scope, p) {
   let chunk = ''
   for (let i = 0; i < rows.length; i++) {
     let r = rows[i]
-    if (!p.spec) r = [scope.sources[r._src], r._row, ...scope.columns.map((c) => r[c.key])]
+    if (!p.spec && !p.directory)
+      r = [scope.sources[r._src], r._row, ...scope.columns.map((c) => r[c.key])]
     chunk += isJSON
       ? (i ? ',\n' : '') + JSON.stringify(Object.fromEntries(names.map((n, j) => [n, r[j]])))
       : r.map(escape).join(',') + '\r\n'
@@ -115,6 +154,9 @@ function exportBlob(scope, p) {
   blocks.push(chunk + (isJSON ? ']' : ''))
   return new Blob(blocks, { type: isJSON ? 'application/json' : 'text/csv;charset=utf-8' })
 }
+function directoryIndex(scope) {
+  return (scope.directory ??= createDirectory(scope.rows, scope.columns))
+}
 async function run(path, p) {
   if (path === 'init') return init(p)
   if (path === 'library') return { sheets: sheets.map((s) => s.meta), errors: [], elastic: false }
@@ -122,6 +164,7 @@ async function run(path, p) {
     { columns, rows } = scope
   if (path === 'export') return exportBlob(scope, p)
   if (path !== 'query') throw Error('This shared workbook is read-only.')
+  if (p.action === 'directory') return directoryReport(directoryIndex(scope), p.directory)
   if (p.action === 'facets') return facets(rows, columns, p)
   if (p.action === 'reports')
     return { total: rows.length, reports: p.specs.map((x) => breakdown(rows, columns, x)) }

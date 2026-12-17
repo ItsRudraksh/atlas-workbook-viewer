@@ -8,6 +8,14 @@ The Windows app handles uploads and any optional Elasticsearch connection. This 
 
 For the February export workbook, the headline, Explorer, charts, rankings and first pivot measure use the recorded `FOB in INR` field. INR values use Indian digit grouping. The supplied USD field remains available for comparison in pivots, charts and exports. Exports retain the source column names and recorded values.
 
+## Trade directory preview
+
+The trade directory opens on compatible sheets. Choose a destination, then a buyer group, then a supplier to inspect their relationship. Query and date filters apply throughout. The directory groups by normalized names with case and whitespace ignored. Similar-name suggestions leave group identities separate. Buyer groups are scoped to a destination.
+
+`To Order` and similar buyer labels are grouped under Buyer withheld. Blank, placeholder and numeric-only party names are treated as unidentified. These rows remain in the totals. FOB uses the recorded INR field. Quantity totals stay separate by unit. Export summary downloads all groups matching the current directory search. View source rows opens the exact shipment rows in Explorer.
+
+The directory changes are available locally for review. The February snapshot was reused. January was used as a design reference.
+
 ## Access
 
 Send the HTTPS link and the contents of the access code file through separate channels. The 43-character code is a random 256-bit key. Treat it as confidential. The encrypted file can be downloaded publicly. Anyone with the code can recover every field in the published worksheets, including contact details. There are no individual user accounts. Exported CSV files contain readable data. Locking the page after 30 minutes of inactivity does not erase downloads.

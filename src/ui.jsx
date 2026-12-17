@@ -191,14 +191,14 @@ export function useDebounce(val, ms = 260) {
 }
 import { api } from './session'
 export { api }
-export function useData(body, enabled = true) {
+export function useData(body, enabled = true, retainData = false) {
   const [s, set] = useState({ busy: true }),
     [tick, retry] = useState(0)
   const sig = JSON.stringify(body)
   useEffect(() => {
     if (!enabled) return
     const ac = new AbortController()
-    set({ busy: true })
+    set((previous) => ({ busy: true, ...(retainData ? { data: previous.data } : {}) }))
     api('query', body, ac.signal)
       .then((data) => {
         if (!ac.signal.aborted) set({ data, busy: false })
@@ -207,7 +207,7 @@ export function useData(body, enabled = true) {
         if (!ac.signal.aborted) set({ busy: false, error: e.message })
       })
     return () => ac.abort()
-  }, [sig, enabled, tick])
+  }, [sig, enabled, tick, retainData])
   return { ...s, retry: () => retry((x) => x + 1) }
 }
 export function ErrorBox({ text, retry, close }) {

@@ -16,7 +16,7 @@
   "private": true,
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tests/search.mjs && node tests/metrics.mjs"
+    "test": "node tests/search.mjs && node tests/metrics.mjs && node tests/directory.mjs"
   },
   "type": "module"
 }
