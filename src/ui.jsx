@@ -30,6 +30,7 @@ export const usd = 'Total Value in USD (Exchange)',
   dates = 'Shipping Bill Date',
   inr = 'FOB in INR'
 export const modes = {
+  smart: 'Smart search',
   all: 'All words',
   any: 'Any word',
   phrase: 'Phrase',
@@ -545,7 +546,7 @@ export function defaults(s) {
       ids: [s.id],
       date,
       q: '',
-      mode: 'all',
+      mode: 'smart',
       scope: '',
       filters: [],
       start: '',

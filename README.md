@@ -16,6 +16,15 @@ The trade directory opens on compatible sheets. Choose a destination, then a buy
 
 The directory changes are available locally for review. The February snapshot was reused. January was used as a design reference.
 
+### Manager views
+
+- **Destinations** shows each recorded quantity unit separately at the country, buyer and supplier levels. Select All suppliers in this destination for suppliers across every buyer group, including withheld buyers.
+- Select one quantity unit and one HS code to compare recorded INR unit rates. Minimum, maximum and weighted average use rows with a recorded rate and positive quantity. Price figures can vary within an HS code. Export summaries include separate quantities, the chosen rate basis, and eligible and excluded line counts. Weekly, monthly and yearly rows include only recorded shipments.
+- **Companies** searches across destinations, by buyer or supplier role. Name and address suggestions can be reviewed and explicitly viewed together for an analysis. Source identities are preserved and the platform does not infer a legal-entity match. **India by state** uses conservative address evidence and puts missing or conflicting evidence in State unknown.
+- **Ask Atlas** supports common lookup patterns and previews the requested filters before running them. The question and search data are processed in the browser. Unknown or ambiguous questions show guidance.
+
+**Smart search** checks literal words first within the selected rows and filters. On zero hits it tries plausible spelling variants for ordinary words and marks those results. Numeric-only references, HS codes and quoted phrases are kept literal. The identical bundled engine runs on localhost and on a static HTTPS deployment. The alternate standalone Windows app also offers its own local fuzzy search and an opt-in Elasticsearch adapter, which needs a configured server.
+
 ## Access
 
 Send the HTTPS link and the contents of the access code file through separate channels. The 43-character code is a random 256-bit key. Treat it as confidential. The encrypted file can be downloaded publicly. Anyone with the code can recover every field in the published worksheets, including contact details. There are no individual user accounts. Exported CSV files contain readable data. Locking the page after 30 minutes of inactivity does not erase downloads.

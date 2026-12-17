@@ -2,6 +2,9 @@ import React, { useEffect, useState, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Globe2,
+  Building2,
+  MapPin,
+  MessagesSquare,
   Table2,
   ChartNoAxesCombined,
   PanelsTopLeft,
@@ -77,6 +80,8 @@ import {
 import { Overview, Pivot, Quality } from './reports'
 import './style.css'
 import { Directory, directoryAvailable } from './directory'
+import { Network } from './network'
+import TradeQuestion from './trade-question'
 import { Unlock } from './unlock'
 import { lock, saveLocal, readLocal } from './session'
 
@@ -87,6 +92,16 @@ const nav = [
   ['pivot', PanelsTopLeft, 'Pivot table', 'Pivot table'],
   ['quality', ShieldCheck, 'Data quality', 'Data quality'],
 ]
+const directoryTabs = [
+  ['trade', 'Destinations', Globe2],
+  ['companies', 'Companies', Building2],
+  ['states', 'India by state', MapPin],
+]
+function sheetYear(filename) {
+  const explicit = filename.match(/20\d{2}/)?.[0]
+  const suffix = filename.match(/_(\d{2})\.[^.]+$/)?.[1]
+  return Number(explicit || (suffix && '20' + suffix)) || new Date().getFullYear()
+}
 const widths = {
   [bill]: 116,
   [dates]: 120,
@@ -109,6 +124,10 @@ function initial(s) {
     sort: { sort: '', desc: false },
     view: directoryAvailable(cols) ? 'directory' : 'explorer',
     directoryPath: [],
+    directoryMode: 'trade',
+    directorySettings: {},
+    networkPath: null,
+    lookup: null,
     dense: false,
     pivot: def.pivot,
     conf: {
@@ -321,7 +340,20 @@ function App() {
   const input = useRef(),
     scrollRef = useRef()
   const close = () => show('')
-  const { view = 'explorer', q, sort, visible, dense, pivot, conf, directoryPath } = state || {}
+  const {
+    view = 'explorer',
+    q,
+    sort,
+    visible,
+    dense,
+    pivot,
+    conf,
+    directoryPath,
+    directoryMode = 'trade',
+    directorySettings = {},
+    networkPath,
+    lookup,
+  } = state || {}
   const sheets = lib?.sheets || [],
     selected = q ? q.ids.map((id) => sheets.find((s) => s.id === id)).filter(Boolean) : [],
     s = selected[0],
@@ -364,7 +396,9 @@ function App() {
   }, [delayed])
   const go = (v) => {
     if (!s) return
-    if (v === 'directory' && q.directoryScope) change({ directoryScope: null })
+    if (v === 'directory' && (q.directoryScope || (q.networkScope && !q.networkScope.compare))) {
+      change({ directoryScope: null, networkScope: q.networkScope?.compare ? q.networkScope : null })
+    }
     set({ view: v })
     expand(false)
     window.scrollTo(0, 0)
@@ -422,8 +456,96 @@ function App() {
     note('')
   }
   function clear() {
-    change({ ...df.query, ids: q.ids, constraints: [], selection: [], directoryScope: null })
+    change({
+      ...df.query,
+      ids: q.ids,
+      constraints: [],
+      selection: [],
+      directoryScope: null,
+      networkScope: null,
+    })
     set({ sort: { sort: '', desc: false } })
+  }
+  function switchDirectory(mode) {
+    if (mode !== 'trade' && q.networkScope) change({ networkScope: null })
+    set({
+      directoryMode: mode,
+      lookup: null,
+      networkPath: null,
+      ...(mode === 'trade' ? { directoryPath: [] } : {}),
+    })
+  }
+  async function applyQuestion(intent) {
+    const base = { ...df.query, ids: q.ids, directoryScope: null, networkScope: null }
+    let mode = intent.mode
+    const path = []
+    let seed = intent.company || intent.state || ''
+    let networkPath = null
+    const settings = { unit: intent.unit || '', hs: intent.hs || '', grain: intent.grain || '' }
+    try {
+      if (intent.mode === 'companies' && intent.company) {
+        const roles = ['buyer', 'supplier']
+        const candidates = await Promise.all(
+          roles.map((role) =>
+            api('query', {
+              ...base,
+              action: 'network',
+              network: {
+                scope: { mode: 'companies', role, path: [] },
+                search: intent.company,
+                limit: 1,
+              },
+            }),
+          ),
+        )
+        const plausible = candidates.map((result) =>
+          result.items.some((entry) => entry.reason !== 'Similar name'),
+        )
+        if (plausible[1] && !plausible[0]) networkPath = { mode, role: 'supplier', path: [] }
+      } else if (intent.country) {
+        const result = await api('query', {
+          ...base,
+          action: 'directory',
+          directory: { search: intent.country, limit: 100 },
+        })
+        const group = result.items.find(
+          (entry) => entry.label.trim().toUpperCase() === intent.country.toUpperCase(),
+        )
+        if (group) {
+          path.push(group.id)
+          if (intent.topic === 'suppliers') path.push('1:all:')
+        } else {
+          seed = intent.country
+        }
+      } else if (
+        intent.mode === 'trade' &&
+        intent.topic === 'suppliers' &&
+        !intent.unit &&
+        !intent.hs &&
+        !intent.grain
+      ) {
+        mode = 'companies'
+        networkPath = { mode, role: 'supplier', path: [] }
+      }
+      const date = q.date || base.date
+      if (!date && (intent.start || intent.end))
+        throw Error('This sheet has no date field for the requested period.')
+      change({ ...base, date, start: intent.start || '', end: intent.end || '' })
+      set({
+        view: 'directory',
+        directoryMode: mode,
+        directoryPath: path,
+        directorySettings: settings,
+        networkPath,
+        lookup: { seed, id: (lookup?.id || 0) + 1 },
+      })
+      close()
+      fail('')
+      note(seed && intent.country ? 'Choose the matching destination from the results.' : '')
+    } catch (e) {
+      close()
+      fail(e.message)
+    }
   }
   function drill(fs) {
     change({ constraints: [...(q.constraints || []), ...fs] })
@@ -485,10 +607,11 @@ function App() {
     if (q.selection?.length)
       chips.push([q.selection.length + ' selected rows', () => change({ selection: [] })])
     if (q.directoryScope) chips.push([q.directoryScope.label, () => change({ directoryScope: null })])
-    if (q.scope || q.mode !== 'all')
+    if (q.networkScope) chips.push([q.networkScope.label, () => change({ networkScope: null })])
+    if (q.scope || (q.mode !== 'all' && q.mode !== 'smart'))
       chips.push([
         modes[q.mode] + ' · ' + (find(q.scope)?.name || 'All fields'),
-        () => change({ mode: 'all', scope: '' }),
+        () => change({ mode: 'smart', scope: '' }),
       ])
   }
   const props = { close, q, change, cols }
@@ -518,7 +641,7 @@ function App() {
             <kbd>/</kbd>
           )}
           <button className="searchmode" title="Search options" onClick={() => show('search')}>
-            <span>{q.mode !== 'all' ? modes[q.mode] : short(find(q.scope)) || 'All fields'}</span>
+            <span>{q.scope ? short(find(q.scope)) : modes[q.mode] || 'All fields'}</span>
             <ChevronDown />
           </button>
         </div>
@@ -650,6 +773,12 @@ function App() {
             {showRecords && <Cards data={data} cards={df.cards} onOpen={openCard} />}
             <section className={'box gridbox ' + (full ? 'full' : '')}>
               {toolbar}
+              {showRecords && data?.searchApproximate && (
+                <div className="dir-suggestions" role="status">
+                  Showing spelling variants. Switch to All words in search options to require literal
+                  matches.
+                </div>
+              )}
               {showRecords && problem && (
                 <>
                   <ErrorBox text={problem} retry={retry} />
@@ -714,15 +843,65 @@ function App() {
                 ))}
             </section>
             {view === 'directory' && (
-              <Directory
-                q={q}
-                path={directoryPath || []}
-                setPath={(directoryPath) => set({ directoryPath })}
-                openRows={(path, label) => {
-                  change({ directoryScope: { path, label } })
-                  go('explorer')
-                }}
-              />
+              <>
+                <div className="dir-pick">
+                  <div className="dir-pick-tabs" aria-label="Trade directory views">
+                    {directoryTabs.map(([mode, label, Icon]) => (
+                      <button
+                        key={mode}
+                        className={mode === directoryMode ? 'chosen' : ''}
+                        aria-pressed={mode === directoryMode}
+                        onClick={() => switchDirectory(mode)}
+                      >
+                        <Icon />
+                        {label}
+                      </button>
+                    ))}
+                    <button className="dir-ask-button" onClick={() => show('ask')}>
+                      <MessagesSquare />
+                      Ask Atlas
+                    </button>
+                  </div>
+                </div>
+                {directoryMode === 'trade' ? (
+                  <Directory
+                    key={lookup?.id || 0}
+                    q={q}
+                    path={directoryPath || []}
+                    seed={lookup?.seed}
+                    settings={directorySettings}
+                    update={(patch) => set({ directorySettings: { ...directorySettings, ...patch } })}
+                    selectPeriod={({ start, end }) => change({ start, end })}
+                    setPath={(directoryPath) => set({ directoryPath })}
+                    openRows={(path, label, { unit, hs }) => {
+                      change({ directoryScope: { path, label, unit, hs } })
+                      go('explorer')
+                    }}
+                  />
+                ) : (
+                  <Network
+                    key={lookup?.id || 0}
+                    q={q}
+                    mode={directoryMode}
+                    scope={networkPath}
+                    seed={lookup?.seed}
+                    setScope={(networkPath) => set({ networkPath })}
+                    openRows={(scope, label) => {
+                      change({ networkScope: { ...scope, label }, directoryScope: null })
+                      go('explorer')
+                    }}
+                    compareRows={(scope, label) => {
+                      change({ networkScope: { ...scope, label, compare: true }, directoryScope: null })
+                      set({
+                        directoryMode: 'trade',
+                        directoryPath: [],
+                        directorySettings: {},
+                        lookup: null,
+                      })
+                    }}
+                  />
+                )}
+              </>
             )}
             {view === 'overview' && (
               <Overview
@@ -752,6 +931,12 @@ function App() {
         )}
       </main>
       {modal === 'help' && <Help close={close} />}
+      {modal === 'ask' && (
+        <Panel title="Find results with a question" close={close} wide>
+          <p className="note">Open results starts a fresh lookup on the selected worksheet.</p>
+          <TradeQuestion year={sheetYear(s.filename)} apply={applyQuestion} />
+        </Panel>
+      )}
       {modal === 'filters' && <Filters {...props} />}
       {modal === 'dates' && <Dates {...props} />}
       {modal === 'columns' && (

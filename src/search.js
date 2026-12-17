@@ -81,7 +81,13 @@ function condition(f, check) {
   if (op === 'blank') return (row) => row[k] == null
   if (op === 'present') return (row) => row[k] != null
   if (op === 'placeholder')
-    return (row) => row[k] != null && placeholders.has(String(row[k]).replace(/^\p{Zs}+|\p{Zs}+$/gu, '').toUpperCase())
+    return (row) =>
+      row[k] != null &&
+      placeholders.has(
+        String(row[k])
+          .replace(/^\p{Zs}+|\p{Zs}+$/gu, '')
+          .toUpperCase(),
+      )
   if (op === 'timestamp' && kind === 'date') {
     const target = timestamp(v)
     return (row) => row[k] != null && timestamp(row[k]) === target
@@ -279,9 +285,10 @@ function searchTest(columns, p, check) {
   }
 }
 
-export function filterRows(rows, columns, p = {}) {
+export function filterRows(rows, columns, p = {}, result = {}) {
+  const smart = p.mode === 'smart'
   const check = fieldMap(columns),
-    matches = searchTest(columns, p, check)
+    matches = searchTest(columns, smart ? { ...p, mode: 'all' } : p, check)
   const filters = (p.filters || []).map((f) => condition(f, check))
   const constraints = (p.constraints || []).map((f) => condition(f, check))
   if (p.start || p.end) {
@@ -294,14 +301,27 @@ export function filterRows(rows, columns, p = {}) {
   const selection = p.selection?.length ? new Set(p.selection.map(String)) : null
   const dup = p.dups || 'all'
   if (!['all', 'unique', 'repeated'].includes(dup)) throw Error('Choose a valid duplicate filter.')
-  const selected = rows.filter(
-    (row) =>
-      (!selection || selection.has(`${row._src}:${row._row}`)) &&
-      constraints.every((f) => f(row)) &&
-      (!filters.length ||
-        (p.logic === 'any' ? filters.some((f) => f(row)) : filters.every((f) => f(row)))) &&
-      matches(row),
-  )
+  const eligible = (row) =>
+    (!selection || selection.has(`${row._src}:${row._row}`)) &&
+    constraints.every((f) => f(row)) &&
+    (!filters.length || (p.logic === 'any' ? filters.some((f) => f(row)) : filters.every((f) => f(row))))
+  let selected = rows.filter((row) => eligible(row) && matches(row))
+  // Keep numeric identifiers and quoted phrases literal. Try typo variants only in an empty scope.
+  const query = String(p.q ?? '').trim()
+  const words = query.match(/[\p{L}\p{M}]+/gu) || []
+  if (
+    smart &&
+    !selected.length &&
+    words.some((w) => w.length >= 3) &&
+    words.length <= 8 &&
+    words.every((w) => w.length <= 64) &&
+    /^[\p{L}\p{M}\s'.-]+$/u.test(query) &&
+    !query.includes('"')
+  ) {
+    const nearby = searchTest(columns, { ...p, mode: 'fuzzy' }, check)
+    selected = rows.filter((row) => eligible(row) && nearby(row))
+    result.approximate = selected.length > 0
+  }
   if (dup === 'all') return selected
   const converts = columns.map((c) => converter(c.type))
   const caches = columns.map(() => new Map())

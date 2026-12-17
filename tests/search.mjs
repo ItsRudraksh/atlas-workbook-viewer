@@ -2,6 +2,28 @@ import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import { filterRows, sortRows, facets } from '../src/search.js'
 
+const smartColumns = [{ key: 'c0', name: 'Company', type: 'text' }]
+const smartRows = [
+  { _src: 0, _row: 1, c0: 'United States 29024300 Inc.' },
+  { _src: 0, _row: 2, c0: 'United Slates 29024310 Inc.' },
+]
+const smartStatus = {}
+assert.equal(
+  filterRows(
+    smartRows,
+    smartColumns,
+    { q: 'Untied States', mode: 'smart', selection: ['0:1'] },
+    smartStatus,
+  ).length,
+  1,
+)
+assert.equal(smartStatus.approximate, true)
+assert.deepEqual(filterRows(smartRows, smartColumns, { q: 'United States', mode: 'smart' }), [
+  smartRows[0],
+])
+assert.equal(filterRows(smartRows, smartColumns, { q: '29024301', mode: 'smart' }).length, 0)
+assert.equal(filterRows(smartRows, smartColumns, { q: '"Untied States"', mode: 'smart' }).length, 0)
+
 const columns = [
   { key: 'c0', name: 'Name', type: 'text' },
   { key: 'c1', name: 'When', type: 'date' },

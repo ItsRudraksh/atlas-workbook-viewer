@@ -19,6 +19,7 @@ import {
   Busy,
   compact,
   Country,
+  day,
   Empty,
   ErrorBox,
   num,
@@ -32,6 +33,7 @@ import './directory.css'
 const requiredFields = ['Foreign Country', 'Importer Names', 'Exporter Names', 'FOB in INR', 'Bill No.']
 const names = ['Destination', 'Buyer', 'Supplier']
 const searchable = ['destinations', 'buyers', 'suppliers']
+const allBuyers = '1:all:'
 
 export function directoryAvailable(columns) {
   return requiredFields.every((field) =>
@@ -43,10 +45,180 @@ export function directoryAvailable(columns) {
   )
 }
 function label(group, depth) {
+  if (group.id === allBuyers) return 'All buyers'
   if (group.type === 'unknown')
     return ['Destination unavailable', 'Buyer unidentified', 'Supplier unidentified'][depth]
   if (group.type === 'withheld') return 'Buyer withheld'
   return depth === 0 ? title(group.label) : group.label
+}
+export function Quantities({ stats, visible = 2 }) {
+  const values = stats.quantities || []
+  if (!values.length) return <span className="muted">—</span>
+  const entry = ({ unit, quantity }) => (
+    <span className="dir-unit" key={unit} title={quantity + ' ' + unit}>
+      <span>{num(quantity, 4)}</span>
+      <small>{unit}</small>
+    </span>
+  )
+  return (
+    <div className="dir-unit-list">
+      {values.slice(0, visible).map(entry)}
+      {values.length > visible && (
+        <details>
+          <summary>{values.length - visible} more units</summary>
+          {values.slice(visible).map(entry)}
+        </details>
+      )}
+    </div>
+  )
+}
+function QuantityTotals({ stats }) {
+  return (
+    <section className="box dir-total-quantity" aria-label="Total quantity by unit">
+      <div>
+        <h3>
+          <Package />
+          Total quantity by unit
+        </h3>
+        <p>
+          {stats.missingQuantityRows
+            ? num(stats.missingQuantityRows) + ' lines without both a quantity and a unit'
+            : 'Quantities are shown separately for each recorded unit.'}
+        </p>
+      </div>
+      <Quantities stats={stats} visible={5} />
+    </section>
+  )
+}
+function Rates({ rates }) {
+  if (!rates?.rows) return <span className="muted">No comparable rates</span>
+  return (
+    <span
+      className="dir-rate"
+      title={num(rates.rows) + ' eligible lines; ' + num(rates.excluded) + ' excluded'}
+    >
+      <strong>{amount(rates.weighted, '₹')} avg</strong>
+      <small>
+        {amount(rates.min, '₹')} min · {amount(rates.max, '₹')} max
+      </small>
+    </span>
+  )
+}
+function ComparisonControls({ options, settings, update }) {
+  return (
+    <section className="box dir-comparison" aria-label="Quantity and price comparison">
+      <div>
+        <h3>Compare quantities and rates</h3>
+        <p>
+          {settings.unit && settings.hs
+            ? 'INR rates use the recorded unit price. The average is weighted by positive shipment quantities.'
+            : 'Choose one unit and one HS code to see minimum, weighted average, and maximum INR rates.'}
+        </p>
+      </div>
+      <div className="dir-compare-fields">
+        {[
+          ['unit', 'Quantity unit', 'All units', options?.units],
+          ['hs', 'HS code', 'All HS codes', options?.hs],
+        ].map(([field, caption, hint, choices]) => (
+          <label key={field}>
+            {caption}
+            <select
+              aria-label={caption}
+              value={settings[field] || ''}
+              onChange={(e) => update({ [field]: e.target.value })}
+            >
+              <option value="">{hint}</option>
+              {settings[field] && !choices?.some(({ value }) => value === settings[field]) && (
+                <option value={settings[field]}>{settings[field]}</option>
+              )}
+              {choices?.map(({ value }) => (
+                <option value={value} key={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <label>
+          Compare by period
+          <select
+            aria-label="Compare by period"
+            value={settings.grain || ''}
+            onChange={(e) => update({ grain: e.target.value })}
+          >
+            <option value="">Off</option>
+            <option value="week">Weekly</option>
+            <option value="month">Monthly</option>
+            <option value="year">Yearly</option>
+          </select>
+        </label>
+        {(settings.unit || settings.hs || settings.grain) && (
+          <button className="bare" onClick={() => update({ unit: '', hs: '', grain: '' })}>
+            Reset comparison
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+function PeriodTable({ periods, settings, selectPeriod, exportPeriods, busy }) {
+  if (!settings.grain) return null
+  return (
+    <section className="box dir-periods" aria-label="Period comparison">
+      <header>
+        <div>
+          <h3>Period comparison</h3>
+          <p>
+            Only periods with matching records appear. Choose a period to see its buyers and suppliers.
+          </p>
+        </div>
+        <button onClick={exportPeriods} disabled={!periods?.length || busy}>
+          <Download />
+          Export periods
+        </button>
+      </header>
+      {periods?.length ? (
+        <div className="dir-scroll">
+          <table className="dir-table">
+            <thead>
+              <tr>
+                <th scope="col">Period</th>
+                <th scope="col">FOB in INR</th>
+                <th scope="col">Quantity by unit</th>
+                <th scope="col">Shipment lines</th>
+                {settings.unit && settings.hs && <th scope="col">INR per {settings.unit}</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {periods.map((period) => (
+                <tr key={period.start}>
+                  <th scope="row">
+                    <button className="bare" onClick={() => selectPeriod(period)} disabled={busy}>
+                      {day(period.start)} – {day(period.end)}
+                    </button>
+                  </th>
+                  <td>{amount(period.stats.fob, '₹')}</td>
+                  <td>
+                    <Quantities stats={period.stats} />
+                  </td>
+                  <td>{num(period.stats.rows)}</td>
+                  {settings.unit && settings.hs && (
+                    <td>
+                      <Rates rates={period.stats.rates} />
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="dir-no-periods">
+          {busy ? 'Calculating period totals…' : 'No periods match the current filters.'}
+        </p>
+      )}
+    </section>
+  )
 }
 function Metric({ icon: Icon, label, value, exact, caption, accent = false }) {
   return (
@@ -146,7 +318,11 @@ function Relationship({ data }) {
             <h3>{label(group, depth)}</h3>
             <h4>Addresses in the matching records</h4>
             {group.type !== 'known' ? (
-              <p className="muted">No confirmed company address for this group.</p>
+              <p className="muted">
+                {group.id === allBuyers
+                  ? 'This view includes every buyer group.'
+                  : 'No confirmed company address for this group.'}
+              </p>
             ) : addresses.length ? (
               <ul>
                 {addresses.map((address) => (
@@ -191,7 +367,7 @@ function Relationship({ data }) {
     </div>
   )
 }
-function EntityTable({ items, depth, choose }) {
+function EntityTable({ items, depth, choose, rateUnit }) {
   const max = Math.max(0, ...items.map((group) => Number(group.stats.fob) || 0))
   return (
     <div className="dir-scroll">
@@ -200,6 +376,8 @@ function EntityTable({ items, depth, choose }) {
           <tr>
             <th scope="col">{names[depth]}</th>
             <th scope="col">FOB in INR</th>
+            <th scope="col">Quantity by unit</th>
+            {rateUnit && <th scope="col">INR per {rateUnit}</th>}
             <th scope="col">Lines</th>
             {depth === 0 && <th scope="col">Named buyers</th>}
             {depth < 2 && <th scope="col">Named suppliers</th>}
@@ -241,6 +419,14 @@ function EntityTable({ items, depth, choose }) {
                   <span>{amount(stats.fob, '₹')}</span>
                   {rank > 0 && <i aria-hidden="true" style={{ width: rank + '%' }} />}
                 </td>
+                <td>
+                  <Quantities stats={stats} />
+                </td>
+                {rateUnit && (
+                  <td>
+                    <Rates rates={stats.rates} />
+                  </td>
+                )}
                 <td>{num(stats.rows)}</td>
                 {depth === 0 && <td>{num(stats.buyers)}</td>}
                 {depth < 2 && <td>{num(stats.suppliers)}</td>}
@@ -253,8 +439,8 @@ function EntityTable({ items, depth, choose }) {
     </div>
   )
 }
-export function Directory({ q, path, setPath, openRows }) {
-  const [search, setSearch] = useState('')
+export function Directory({ q, path, setPath, openRows, settings, update, seed, selectPeriod }) {
+  const [search, setSearch] = useState(seed || '')
   const [sort, setSort] = useState('fob')
   const [offset, setOffset] = useState(0)
   const [limit, setLimit] = useState(25)
@@ -264,26 +450,34 @@ export function Directory({ q, path, setPath, openRows }) {
   const searchMode = searchable[depth]
   const term = useDebounce(search, 230)
   const scoped = { ...q, directoryScope: null }
-  const directory = { path, search: term, sort, offset, limit }
+  const directory = { path, search: term, sort, offset, limit, ...settings }
   const { data, error, busy, retry } = useData({ ...scoped, action: 'directory', directory }, true, true)
   useEffect(() => {
     if (!busy && data && offset >= data.total && offset) setOffset(0)
   }, [data, offset, busy])
+  useEffect(() => {
+    setSearch(seed || '')
+    setOffset(0)
+  }, [seed])
   function navigate(next) {
     setOffset(0)
     setSearch('')
     setExportError('')
     setPath(next)
   }
-  async function exportSummary() {
+  async function exportSummary(periods = false) {
     setExporting(true)
     setExportError('')
     try {
-      const blob = await api('export', { ...scoped, format: 'csv', directory })
+      const blob = await api('export', {
+        ...scoped,
+        format: 'csv',
+        directory: { ...directory, periods },
+      })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = 'Atlas-trade-directory.csv'
+      a.download = periods ? 'Atlas-trade-periods.csv' : 'Atlas-trade-directory.csv'
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (e) {
@@ -302,7 +496,9 @@ export function Directory({ q, path, setPath, openRows }) {
         : depth === 1
           ? 'Buyers in ' + label(trail[0], 0)
           : depth === 2
-            ? 'Suppliers for ' + label(trail[1], 1)
+            ? trail[1].id === allBuyers
+              ? 'Suppliers in ' + label(trail[0], 0)
+              : 'Suppliers for ' + label(trail[1], 1)
             : 'Supplier relationship'
   return (
     <section className="directory" aria-label="Trade directory results">
@@ -338,7 +534,7 @@ export function Directory({ q, path, setPath, openRows }) {
             {depth === 0
               ? 'Choose a destination to see its buyers and suppliers.'
               : depth === 1
-                ? 'Choose a buyer group to see all linked suppliers.'
+                ? 'Choose a buyer to see its suppliers, or see all suppliers for this destination.'
                 : depth === 2
                   ? 'Choose a supplier to inspect the relationship.'
                   : 'Recorded addresses, quantities, and shipment rows for this relationship.'}
@@ -346,16 +542,23 @@ export function Directory({ q, path, setPath, openRows }) {
         </div>
         <div className="dir-actions">
           <button
-            onClick={exportSummary}
+            onClick={() => exportSummary()}
             disabled={!data || busy || !current || exporting || (depth < 3 && !data.total)}
           >
             <Download /> {exporting ? 'Exporting…' : 'Export summary'}
           </button>
+          {depth === 1 && current && (
+            <button onClick={() => navigate([...path, allBuyers])} disabled={busy}>
+              <Truck /> All suppliers in this destination
+            </button>
+          )}
           {depth > 0 && (
             <button
               className="primary"
               disabled={!data?.stats.rows || busy || !current}
-              onClick={() => openRows(path, trail.map((entry, i) => label(entry, i)).join(' / '))}
+              onClick={() =>
+                openRows(path, trail.map((entry, i) => label(entry, i)).join(' / '), settings)
+              }
             >
               View source rows <ArrowRight />
             </button>
@@ -363,7 +566,35 @@ export function Directory({ q, path, setPath, openRows }) {
         </div>
       </div>
       <ErrorBox text={error || exportError} retry={error ? retry : undefined} />
+      {data?.searchApproximate && (
+        <p className="dir-suggestions">Matching shipment rows include spelling variants.</p>
+      )}
       {data && current && <DirectoryMetrics stats={data.stats} depth={depth} details={data.details} />}
+      {data && current && <QuantityTotals stats={data.stats} />}
+      <ComparisonControls options={data?.options} settings={settings} update={update} />
+      {data && current && settings.unit && settings.hs && (
+        <section className="box dir-scope-rates" aria-label="Comparable INR rates">
+          <div>
+            <h3>Rates for HS {settings.hs}</h3>
+            <p>
+              INR per {settings.unit} · {num(data.stats.rates?.rows || 0)} eligible of{' '}
+              {num(data.stats.rows)} lines
+            </p>
+          </div>
+          {data.hasRateField ? (
+            <Rates rates={data.stats.rates} />
+          ) : (
+            <span className="muted">This worksheet does not contain Unit Rate in INR.</span>
+          )}
+        </section>
+      )}
+      <PeriodTable
+        periods={current ? data?.periods : []}
+        settings={settings}
+        selectPeriod={selectPeriod}
+        exportPeriods={() => exportSummary(true)}
+        busy={busy || exporting}
+      />
       {depth === 3 && busy && <Busy text="Finding matching shipment records…" />}
       {depth === 3 && data && current && <Relationship data={data} />}
       {depth < 3 && (
@@ -413,6 +644,7 @@ export function Directory({ q, path, setPath, openRows }) {
                   <EntityTable
                     items={data.items}
                     depth={depth}
+                    rateUnit={settings.unit && settings.hs ? settings.unit : ''}
                     choose={(id) => navigate([...path, id])}
                   />
                   <Pager

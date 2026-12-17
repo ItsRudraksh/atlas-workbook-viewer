@@ -47,6 +47,9 @@ function schema(columns) {
     'Exporter Address & state',
     'Unit Quantity',
     'Quantity',
+    'Unit Rate in INR',
+    'HS Code',
+    'Shipping Bill Date',
   ]
   const keys = names.map((name) => columns.find((c) => norm(c.name) === norm(name))?.key)
   const missing = names.slice(0, 5).filter((_, i) => keys[i] == null)
@@ -59,7 +62,9 @@ function valid(path) {
     path.length > 3 ||
     path.some(
       (p, i) =>
-        typeof p !== 'string' || !p.startsWith(`${i}:`) || !/^\d:(known|unknown|withheld):/.test(p),
+        typeof p !== 'string' ||
+        !p.startsWith(`${i}:`) ||
+        (!(i === 1 && p === '1:all:') && !/^\d:(known|unknown|withheld):/.test(p)),
     )
   )
     throw new Error('Invalid trade directory path.')
@@ -68,15 +73,50 @@ export function createDirectory(rows, columns) {
   const keys = schema(columns)
   return {
     keys,
-    records: rows.map((row) => ({ row, groups: keys.slice(0, 3).map((k, i) => party(row[k], i)) })),
+    records: rows.map((row) => ({
+      row,
+      groups: keys.slice(0, 3).map((k, i) => party(row[k], i)),
+      quantity: number(row[keys[8]]),
+      rate: number(row[keys[9]]),
+      fob: number(row[keys[3]]),
+      unit: norm(row[keys[7]]),
+      hs: clean(row[keys[10]]),
+      date: clean(row[keys[11]]).slice(0, 10),
+    })),
   }
 }
-const select = (index, path) => index.records.filter((r) => path.every((id, i) => r.groups[i].id === id))
-export function filterDirectory(rows, columns, path = []) {
+const select = (index, path) =>
+  index.records.filter((r) =>
+    path.every((id, i) => (i === 1 && id === '1:all:') || r.groups[i].id === id),
+  )
+export function filterDirectory(rows, columns, path = [], scope = {}) {
   valid(path)
-  return select(createDirectory(rows, columns), path).map((r) => r.row)
+  return scoped(select(createDirectory(rows, columns), path), scope).map((r) => r.row)
 }
-function stats(records, keys) {
+function scoped(records, { unit = '', hs = '', period } = {}) {
+  return records.filter(
+    (r) =>
+      (!unit || r.unit === norm(unit)) &&
+      (!hs || r.hs === clean(hs)) &&
+      (!period || (r.date >= period.start && r.date <= period.end)),
+  )
+}
+export function quantities(records) {
+  const units = new Map()
+  for (const r of records) {
+    if (unknown(r.unit) || r.quantity === null) continue
+    const item = units.get(r.unit) ?? { unit: r.unit, quantity: new D(0), rows: 0 }
+    item.quantity = item.quantity.plus(r.quantity)
+    item.rows++
+    units.set(r.unit, item)
+  }
+  return [...units.values()]
+    .sort((a, b) => b.rows - a.rows || a.unit.localeCompare(b.unit))
+    .map((x) => ({ ...x, quantity: x.quantity.toFixed() }))
+}
+// Rates compare recorded INR Unit Rate only for an explicit unit and exact HS.
+// Missing rates and nonpositive/missing weights are excluded from every rate metric.
+function stats(records, keys, scope = {}) {
   const bills = new Set(),
     countries = new Set(),
     buyers = new Set(),
@@ -92,10 +132,37 @@ function stats(records, keys) {
     if (s.type === 'known') suppliers.add(s.id)
     withheld += b.type === 'withheld' ? 1 : 0
     unidentified += b.type === 'unknown' ? 1 : 0
-    const n = number(r.row[keys[3]])
+    const n = r.fob
     if (n !== null) fob = (fob ?? new D(0)).plus(n)
   }
+  const qs = quantities(records)
+  let rates = null
+  if (scope.unit && scope.hs) {
+    const eligible = records.filter((r) => r.rate !== null && r.quantity !== null && r.quantity.gt(0))
+    if (eligible.length) {
+      let min = eligible[0].rate,
+        max = min,
+        weight = new D(0),
+        value = new D(0)
+      for (const r of eligible) {
+        min = D.min(min, r.rate)
+        max = D.max(max, r.rate)
+        weight = weight.plus(r.quantity)
+        value = value.plus(r.rate.times(r.quantity))
+      }
+      rates = {
+        min: min.toFixed(),
+        max: max.toFixed(),
+        weighted: value.div(weight).toFixed(),
+        rows: eligible.length,
+        excluded: records.length - eligible.length,
+      }
+    }
+  }
   return {
+    quantities: qs,
+    missingQuantityRows: records.length - qs.reduce((sum, x) => sum + x.rows, 0),
+    rates,
     rows: records.length,
     bills: bills.size,
     fob: fob?.toFixed() ?? null,
@@ -123,22 +190,25 @@ function details(records, keys) {
     buyerAddresses: addresses(keys[5]),
     supplierAddresses: addresses(keys[6]),
     quantities: [...units.values()]
-      .sort((a, b) => a.unit.localeCompare(b.unit))
+      .sort((a, b) => b.rows - a.rows || a.unit.localeCompare(b.unit))
       .map((x) => ({ ...x, quantity: x.quantity.toFixed() })),
   }
 }
 export function directoryReport(
   index,
-  { path = [], search = '', sort = 'fob', offset = 0, limit = 20 } = {},
+  { path = [], search = '', sort = 'fob', offset = 0, limit = 20, unit = '', hs = '', grain = '' } = {},
   all = false,
 ) {
   valid(path)
-  const records = select(index, path),
+  const scope = { unit, hs }
+  const selected = select(index, path)
+  const records = scoped(selected, scope),
     trail = []
   for (let i = 0; i < path.length; i++) {
     const prefix = select(index, path.slice(0, i + 1))
-    const group = prefix[0]?.groups[i]
-    if (group) trail.push({ ...group, stats: stats(prefix, index.keys) })
+    const group =
+      path[i] === '1:all:' ? { id: '1:all:', label: 'All buyers', type: 'all' } : prefix[0]?.groups[i]
+    if (group) trail.push({ ...group, stats: stats(scoped(prefix, scope), index.keys, scope) })
   }
   const groups = new Map()
   if (path.length < 3)
@@ -159,7 +229,7 @@ export function directoryReport(
     }).map((x) => x.value)
     approximate = matches.length > 0
   }
-  let items = matches.map((x) => ({ ...x.group, stats: stats(x.records, index.keys) }))
+  let items = matches.map((x) => ({ ...x.group, stats: stats(x.records, index.keys, scope) }))
   items.sort(
     (a, b) =>
       (sort === 'rows'
@@ -179,11 +249,53 @@ export function directoryReport(
   const total = items.length
   if (!all) items = items.slice(Math.max(0, offset), Math.max(0, offset) + Math.max(0, limit))
   return {
+    hasRateField: index.keys[9] != null,
+    options: Object.fromEntries(
+      ['unit', 'hs'].map((key) => {
+        const counts = new Map()
+        for (const r of selected)
+          if ((r[key] && !unknown(r[key])) || (key === 'hs' && r[key]))
+            counts.set(r[key], (counts.get(r[key]) ?? 0) + 1)
+        return [
+          key === 'unit' ? 'units' : 'hs',
+          [...counts]
+            .map(([value, rows]) => ({ value, rows }))
+            .sort((a, b) => b.rows - a.rows || a.value.localeCompare(b.value)),
+        ]
+      }),
+    ),
+    periods: periodStats(records, index.keys, scope, grain),
     trail,
     items,
     total,
-    stats: stats(records, index.keys),
+    stats: stats(records, index.keys, scope),
     details: path.length === 3 ? details(records, index.keys) : null,
     approximate,
   }
+}
+
+function periodStats(records, keys, scope, grain) {
+  if (!['week', 'month', 'year'].includes(grain)) return []
+  const buckets = new Map()
+  for (const r of records) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date)) continue
+    const d = new Date(r.date + 'T00:00:00Z')
+    if (!Number.isFinite(+d)) continue
+    if (grain === 'week') d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7))
+    if (grain === 'month') d.setUTCDate(1)
+    if (grain === 'year') d.setUTCMonth(0, 1)
+    const start = d.toISOString().slice(0, 10)
+    if (!buckets.has(start)) buckets.set(start, [])
+    buckets.get(start).push(r)
+  }
+  return [...buckets]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([start, rs]) => {
+      const end = new Date(start + 'T00:00:00Z')
+      if (grain === 'week') end.setUTCDate(end.getUTCDate() + 7)
+      if (grain === 'month') end.setUTCMonth(end.getUTCMonth() + 1)
+      if (grain === 'year') end.setUTCFullYear(end.getUTCFullYear() + 1)
+      end.setUTCDate(end.getUTCDate() - 1)
+      return { start, end: end.toISOString().slice(0, 10), stats: stats(rs, keys, scope) }
+    })
 }

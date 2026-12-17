@@ -49,3 +49,40 @@ assert.equal(
   filterDirectory(rows, columns, [root.items.find((i) => i.label === 'UK').id, buyer, supplier]).length,
   1,
 )
+const metricColumns = [
+  ...columns,
+  ...['Unit Rate in INR', 'HS Code', 'Shipping Bill Date'].map((name, i) => ({ name, key: `m${i}` })),
+]
+const metricRows = [
+  { ...row('US', 'A', 'S', '1', 'a', 'KG', '0.1'), m0: '10.01', m1: '0101', m2: '2026-12-14' },
+  { ...row('US', 'A', 'S', '1', 'b', 'KG', '0.2'), m0: '20.02', m1: '0101', m2: '2026-12-20' },
+  { ...row('US', 'A', 'S', '1', 'c', 'KG', '0'), m0: '999', m1: '0101', m2: '2027-01-01' },
+  { ...row('US', 'A', 'S', '1', 'd', 'PCS', '3'), m0: '1', m1: '0101', m2: '2027-01-01' },
+]
+const metricIndex = createDirectory(metricRows, metricColumns)
+assert.equal(directoryReport(metricIndex).stats.rates, null)
+const metricReport = directoryReport(metricIndex, { unit: 'KG', hs: '0101', grain: 'week' })
+assert.deepEqual(metricReport.stats.quantities, [{ unit: 'KG', quantity: '0.3', rows: 3 }])
+assert.equal(metricReport.stats.rates.min, '10.01')
+assert.equal(metricReport.stats.rates.max, '20.02')
+assert.equal(metricReport.stats.rates.excluded, 1)
+assert.equal(metricReport.periods[0].start, '2026-12-14')
+assert.equal(metricReport.periods[0].end, '2026-12-20')
+assert.equal(metricReport.options.units.length, 2)
+assert.equal(
+  filterDirectory(metricRows, metricColumns, [], {
+    unit: 'KG',
+    period: { start: '2026-12-14', end: '2026-12-20' },
+  }).length,
+  2,
+)
+assert.equal(directoryReport(metricIndex, { grain: 'month' }).periods.length, 2)
+assert.equal(directoryReport(metricIndex, { grain: 'year' }).periods.length, 2)
+const allBuyerPath = [country, '1:all:']
+const allSuppliers = directoryReport(index, { path: allBuyerPath })
+assert.equal(allSuppliers.stats.rows, 4)
+assert.equal(allSuppliers.trail[1].label, 'All buyers')
+assert.equal(allSuppliers.items.find((x) => x.label === 'Maker').stats.rows, 2)
+const allSupplierPath = [...allBuyerPath, allSuppliers.items.find((x) => x.label === 'Maker').id]
+assert.equal(filterDirectory(rows, columns, allSupplierPath).length, 2)
+assert.equal(directoryReport(index, { path: allSupplierPath }).details.quantities[0].quantity, '2')

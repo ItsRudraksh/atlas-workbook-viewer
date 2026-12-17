@@ -289,6 +289,8 @@ export function Dates({ q, change, cols, close }) {
 export function SearchSettings({ q, change, close, cols, elastic }) {
   const [s, set] = useState({ scope: q.scope, mode: q.mode })
   const desc = {
+    smart:
+      'Match every word first. If the filters return no matches, try close spellings. Numbers and quoted phrases stay literal.',
     all: 'Match every word anywhere in the row. Use double quotes to keep a phrase together.',
     any: 'Keep rows with at least one matching word.',
     phrase: 'Look for the whole string, including punctuation, within a field.',
