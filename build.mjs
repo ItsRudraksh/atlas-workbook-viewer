@@ -55,6 +55,7 @@ await build({
   entryPoints: { atlas: 'src/main.jsx', worker: 'src/worker.js' },
   external: ['/static/*'],
   bundle: true,
+  define: { __ATLAS_ASK_ENABLED__: JSON.stringify(process.env.ATLAS_ENABLE_ASK === '1') },
   minify: true,
   format: 'esm',
   target: 'es2022',

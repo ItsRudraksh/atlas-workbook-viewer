@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useMemo } from 'react'
+import React, { lazy, Suspense, useEffect, useState, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Globe2,
@@ -81,9 +81,10 @@ import { Overview, Pivot, Quality } from './reports'
 import './style.css'
 import { Directory, directoryAvailable } from './directory'
 import { Network } from './network'
-import TradeQuestion from './trade-question'
 import { Unlock } from './unlock'
 import { lock, saveLocal, readLocal } from './session'
+
+const TradeQuestion = __ATLAS_ASK_ENABLED__ ? lazy(() => import('./trade-question')) : null
 
 const nav = [
   ['directory', Globe2, 'Directory', 'Trade directory'],
@@ -857,10 +858,12 @@ function App() {
                         {label}
                       </button>
                     ))}
-                    <button className="dir-ask-button" onClick={() => show('ask')}>
-                      <MessagesSquare />
-                      Ask Atlas
-                    </button>
+                    {__ATLAS_ASK_ENABLED__ && (
+                      <button className="dir-ask-button" onClick={() => show('ask')}>
+                        <MessagesSquare />
+                        Ask Atlas
+                      </button>
+                    )}
                   </div>
                 </div>
                 {directoryMode === 'trade' ? (
@@ -931,10 +934,12 @@ function App() {
         )}
       </main>
       {modal === 'help' && <Help close={close} />}
-      {modal === 'ask' && (
+      {__ATLAS_ASK_ENABLED__ && modal === 'ask' && (
         <Panel title="Find results with a question" close={close} wide>
           <p className="note">Open results starts a fresh lookup on the selected worksheet.</p>
-          <TradeQuestion year={sheetYear(s.filename)} apply={applyQuestion} />
+          <Suspense fallback={<Busy />}>
+            <TradeQuestion year={sheetYear(s.filename)} apply={applyQuestion} />
+          </Suspense>
         </Panel>
       )}
       {modal === 'filters' && <Filters {...props} />}

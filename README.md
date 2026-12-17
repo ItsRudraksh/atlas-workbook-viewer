@@ -8,20 +8,21 @@ The Windows app handles uploads and any optional Elasticsearch connection. This 
 
 For the February export workbook, the headline, Explorer, charts, rankings and first pivot measure use the recorded `FOB in INR` field. INR values use Indian digit grouping. The supplied USD field remains available for comparison in pivots, charts and exports. Exports retain the source column names and recorded values.
 
-## Trade directory preview
+## Trade directory
 
 The trade directory opens on compatible sheets. Choose a destination, then a buyer group, then a supplier to inspect their relationship. Query and date filters apply throughout. The directory groups by normalized names with case and whitespace ignored. Similar-name suggestions leave group identities separate. Buyer groups are scoped to a destination.
 
 `To Order` and similar buyer labels are grouped under Buyer withheld. Blank, placeholder and numeric-only party names are treated as unidentified. These rows remain in the totals. FOB uses the recorded INR field. Quantity totals stay separate by unit. Export summary downloads all groups matching the current directory search. View source rows opens the exact shipment rows in Explorer.
 
-The directory changes are available locally for review. The February snapshot was reused. January was used as a design reference.
+The shared directory uses the February snapshot. January was used as a design reference.
 
 ### Manager views
 
 - **Destinations** shows each recorded quantity unit separately at the country, buyer and supplier levels. Select All suppliers in this destination for suppliers across every buyer group, including withheld buyers.
 - Select one quantity unit and one HS code to compare recorded INR unit rates. Minimum, maximum and weighted average use rows with a recorded rate and positive quantity. Price figures can vary within an HS code. Export summaries include separate quantities, the chosen rate basis, and eligible and excluded line counts. Weekly, monthly and yearly rows include only recorded shipments.
 - **Companies** searches across destinations, by buyer or supplier role. Name and address suggestions can be reviewed and explicitly viewed together for an analysis. Source identities are preserved and the platform does not infer a legal-entity match. **India by state** uses conservative address evidence and puts missing or conflicting evidence in State unknown.
-- **Ask Atlas** supports common lookup patterns and previews the requested filters before running them. The question and search data are processed in the browser. Unknown or ambiguous questions show guidance.
+
+Ask Atlas is disabled in the shared release. For local question-box testing, set `ATLAS_ENABLE_ASK=1` when building. Clear it when preparing a release that omits the question box.
 
 **Smart search** checks literal words first within the selected rows and filters. On zero hits it tries plausible spelling variants for ordinary words and marks those results. Numeric-only references, HS codes and quoted phrases are kept literal. The identical bundled engine runs on localhost and on a static HTTPS deployment. The alternate standalone Windows app also offers its own local fuzzy search and an opt-in Elasticsearch adapter, which needs a configured server.
 
