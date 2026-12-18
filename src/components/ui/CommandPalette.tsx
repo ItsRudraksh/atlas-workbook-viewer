@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { useAtlasStore } from '@/store'
 import type { AppView, ThemePreference } from '@/types/atlas'
+import { getFeatureFlags } from '@/lib/featureTier'
 import {
   Command,
   CommandDialog,
@@ -51,6 +52,8 @@ export function CommandPalette() {
   const setTheme = useAtlasStore((s) => s.setTheme)
   const theme = useAtlasStore((s) => s.theme)
   const currencyMode = useAtlasStore((s) => s.currencyMode)
+  const featureTier = useAtlasStore((s) => s.featureTier)
+  const flags = getFeatureFlags(featureTier)
   const setCurrencyMode = useAtlasStore((s) => s.setCurrencyMode)
   const lock = useAtlasStore((s) => s.lock)
 
@@ -80,14 +83,18 @@ export function CommandPalette() {
               <Building2 className="h-3.5 w-3.5" />
               <span>Directory — Trade, Companies &amp; States</span>
             </CommandItem>
-            <CommandItem onSelect={() => jumpView('portfolio')}>
-              <Briefcase className="h-3.5 w-3.5" />
-              <span>Portfolio Hub — 33-Product Catalog &amp; Cross-Sell Matrix</span>
-            </CommandItem>
-            <CommandItem onSelect={() => jumpView('competitors')}>
-              <Swords className="h-3.5 w-3.5" />
-              <span>Competitors — Head-to-Head Benchmarking &amp; Country Gaps</span>
-            </CommandItem>
+            {flags.portfolio && (
+              <CommandItem onSelect={() => jumpView('portfolio')}>
+                <Briefcase className="h-3.5 w-3.5" />
+                <span>Portfolio Hub — 34-Product Catalog &amp; Cross-Sell Matrix</span>
+              </CommandItem>
+            )}
+            {flags.competitors && (
+              <CommandItem onSelect={() => jumpView('competitors')}>
+                <Swords className="h-3.5 w-3.5" />
+                <span>Competitors — Head-to-Head Benchmarking &amp; Country Gaps</span>
+              </CommandItem>
+            )}
             <CommandItem onSelect={() => jumpView('explorer')}>
               <Table2 className="h-3.5 w-3.5" />
               <span>Explorer — Virtualized Shipment Grid</span>
@@ -172,7 +179,7 @@ export function CommandPalette() {
             </CommandItem>
             <CommandItem onSelect={() => run(() => setDrawer('export'))}>
               <Download className="h-3.5 w-3.5" />
-              <span>Export CSV Data</span>
+              <span>{flags.reportStudio ? 'Executive Report Studio & CSV' : 'Export CSV Data'}</span>
             </CommandItem>
             <CommandItem onSelect={() => run(() => setDrawer('views'))}>
               <BookOpen className="h-3.5 w-3.5" />

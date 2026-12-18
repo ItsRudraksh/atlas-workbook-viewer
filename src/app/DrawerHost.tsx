@@ -18,6 +18,7 @@ import { useAtlasStore } from '@/store'
 import { useRowDetail } from '@/hooks/useWorkerQuery'
 import { useFormatters } from '@/hooks/useFormatters'
 import { cn } from '@/lib/format'
+import { getFeatureFlags } from '@/lib/featureTier'
 import type {
   AuditTrailEntry,
   CanonicalTradeRow,
@@ -107,6 +108,8 @@ const ALL_COLUMNS: { key: keyof CanonicalTradeRow; label: string }[] = [
 
 export function DrawerHost() {
   const drawer = useAtlasStore((s) => s.drawer)
+  const featureTier = useAtlasStore((s) => s.featureTier)
+  const flags = getFeatureFlags(featureTier)
   const setDrawer = useAtlasStore((s) => s.setDrawer)
 
   const close = (open: boolean) => {
@@ -118,11 +121,11 @@ export function DrawerHost() {
       <FiltersDrawer open={drawer === 'filters'} onOpenChange={close} />
       <ColumnsDrawer open={drawer === 'columns'} onOpenChange={close} />
       <RowDetailDrawer open={drawer === 'row'} onOpenChange={close} />
-      <LibraryDrawer open={drawer === 'library'} onOpenChange={close} />
-      <UploadDrawer open={drawer === 'upload'} onOpenChange={close} />
+      {flags.library && <LibraryDrawer open={drawer === 'library'} onOpenChange={close} />}
+      {flags.upload && <UploadDrawer open={drawer === 'upload'} onOpenChange={close} />}
       <ExportDrawer open={drawer === 'export'} onOpenChange={close} />
-      <AuditTrailDrawer open={drawer === 'audit'} onOpenChange={close} />
-      <ViewsDrawer open={drawer === 'views'} onOpenChange={close} />
+      {flags.auditTrail && <AuditTrailDrawer open={drawer === 'audit'} onOpenChange={close} />}
+      {flags.savedViews && <ViewsDrawer open={drawer === 'views'} onOpenChange={close} />}
       <HelpDrawer open={drawer === 'help'} onOpenChange={close} />
     </>
   )
@@ -604,6 +607,8 @@ function ExportDrawer({
   const exportDirectoryCsv = useAtlasStore((s) => s.exportDirectoryCsv)
   const exportPivotCsv = useAtlasStore((s) => s.exportPivotCsv)
   const generateExecutiveReport = useAtlasStore((s) => s.generateExecutiveReport)
+  const featureTier = useAtlasStore((s) => s.featureTier)
+  const flags = getFeatureFlags(featureTier)
 
   const defaultTitle = React.useMemo(() => {
     if (query.q.trim()) return `Atlas Brief — ${query.q.trim()}`
@@ -647,11 +652,17 @@ function ExportDrawer({
     <SheetShell
       open={open}
       onOpenChange={onOpenChange}
-      title="Executive Report Studio"
-      description="Generate board-ready Word, PDF, and styled Excel briefs or raw RFC-4180 CSV snapshots locally."
+      title={flags.reportStudio ? 'Executive Report Studio' : 'Export CSV Data'}
+      description={
+        flags.reportStudio
+          ? 'Generate board-ready Word, PDF, and styled Excel briefs or raw RFC-4180 CSV snapshots locally.'
+          : 'Export filtered or full RFC-4180 CSV snapshots locally.'
+      }
       widthClassName="sm:max-w-xl"
     >
       <div className="space-y-5">
+        {flags.reportStudio && (
+          <>
         {/* Optional Report Title */}
         <div className="space-y-1.5">
           <label
@@ -712,6 +723,8 @@ function ExportDrawer({
         </div>
 
         <Separator />
+          </>
+        )}
 
         {/* Fast Raw CSV Snapshots */}
         <div className="space-y-2.5">

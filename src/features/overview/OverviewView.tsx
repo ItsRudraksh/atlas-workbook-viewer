@@ -2,6 +2,7 @@ import * as React from 'react'
 import type { EChartsCoreOption } from 'echarts'
 import { BarChart3, TrendingDown, TrendingUp } from 'lucide-react'
 import { useAtlasStore } from '@/store'
+import { getFeatureFlags } from '@/lib/featureTier'
 import { useOverviewQuery } from '@/hooks/useWorkerQuery'
 import { useFormatters } from '@/hooks/useFormatters'
 import type { TimeGrain } from '@/types/atlas'
@@ -26,6 +27,8 @@ export function OverviewView() {
   const overviewGrain = useAtlasStore((s) => s.overviewGrain)
   const setOverviewGrain = useAtlasStore((s) => s.setOverviewGrain)
   const currencyMode = useAtlasStore((s) => s.currencyMode)
+  const featureTier = useAtlasStore((s) => s.featureTier)
+  const flags = getFeatureFlags(featureTier)
   const setQuery = useAtlasStore((s) => s.setQuery)
   const setView = useAtlasStore((s) => s.setView)
 
@@ -335,20 +338,22 @@ export function OverviewView() {
                 </div>
               )}
             </div>
-            <div className="overflow-x-auto pt-1">
-              <Tabs
-                value={overviewGrain}
-                onValueChange={(v) => setOverviewGrain(v as TimeGrain)}
-              >
-                <TabsList>
-                  {TIME_GRAINS.map((g) => (
-                    <TabsTrigger key={g.value} value={g.value} className="px-2.5 text-xs">
-                      {g.label}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </Tabs>
-            </div>
+            {flags.overviewAdvanced && (
+              <div className="overflow-x-auto pt-1">
+                <Tabs
+                  value={overviewGrain}
+                  onValueChange={(v) => setOverviewGrain(v as TimeGrain)}
+                >
+                  <TabsList>
+                    {TIME_GRAINS.map((g) => (
+                      <TabsTrigger key={g.value} value={g.value} className="px-2.5 text-xs">
+                        {g.label}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+              </div>
+            )}
           </CardHeader>
           <CardContent>
             <EChartsCanvas option={timelineOption} height={290} />
@@ -364,15 +369,17 @@ export function OverviewView() {
                   Click any country bar to filter Directory &amp; Explorer
                 </CardDescription>
               </div>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
-                <span>Log scale</span>
-                <Switch
-                  size="sm"
-                  checked={countriesLogScale}
-                  onCheckedChange={setCountriesLogScale}
-                  aria-label="Toggle logarithmic scale for Top Partner Countries"
-                />
-              </label>
+              {flags.overviewAdvanced && (
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
+                  <span>Log scale</span>
+                  <Switch
+                    size="sm"
+                    checked={countriesLogScale}
+                    onCheckedChange={setCountriesLogScale}
+                    aria-label="Toggle logarithmic scale for Top Partner Countries"
+                  />
+                </label>
+              )}
             </div>
           </CardHeader>
           <CardContent>

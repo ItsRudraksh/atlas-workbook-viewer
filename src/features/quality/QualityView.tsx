@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAtlasStore } from '@/store'
+import { getFeatureFlags } from '@/lib/featureTier'
 import { useQualityQuery } from '@/hooks/useWorkerQuery'
 import { useFormatters } from '@/hooks/useFormatters'
 import { cn } from '@/lib/format'
@@ -68,6 +69,16 @@ const STATUS_META: Record<
 export function QualityView() {
   const [activeTab, setActiveTab] = React.useState<'audit' | 'reconcile'>('audit')
   const reconciliationResult = useAtlasStore((s) => s.reconciliationResult)
+  const featureTier = useAtlasStore((s) => s.featureTier)
+  const flags = getFeatureFlags(featureTier)
+
+  if (!flags.reconciliation) {
+    return (
+      <div className="flex flex-col gap-4">
+        <DataQualityAuditTab />
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-col gap-4">

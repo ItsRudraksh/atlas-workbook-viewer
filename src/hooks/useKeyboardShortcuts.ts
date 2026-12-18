@@ -31,8 +31,9 @@ export function useKeyboardShortcuts(): void {
       const state = useAtlasStore.getState()
       if (state.status !== 'ready') return
 
-      // Cmd/Ctrl + K
+      // Cmd/Ctrl + K (V1+)
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        if (state.featureTier < 1) return
         e.preventDefault()
         state.setCommandPaletteOpen(!state.commandPaletteOpen)
         return
