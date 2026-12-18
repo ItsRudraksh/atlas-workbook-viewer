@@ -1,49 +1,73 @@
-import { spawn } from 'node:child_process'
-import { createGzip } from 'node:zlib'
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
-import { resolve, dirname, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { once } from 'node:events'
-import { buffer } from 'node:stream/consumers'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
+import { spawnSync } from 'node:child_process'
 
-const root = fileURLToPath(new URL('../', import.meta.url))
-const [python, manifest, secretPath] = process.argv.slice(2)
-if (!secretPath || !manifest || !python)
-  throw Error(
-    'Usage: node tools/pack.mjs python /path/to/manifest.json /outside/project/manager-code.txt',
+const MAGIC = Buffer.from('ATLAS002', 'ascii')
+const AAD_SNAPSHOT = Buffer.from('Atlas/snapshot/v2', 'utf8')
+
+function deriveSnapshotKey(masterKey) {
+  return Buffer.from(
+    crypto.hkdfSync('sha256', masterKey, Buffer.alloc(32), AAD_SNAPSHOT, 32)
   )
-const out = resolve(secretPath)
-if ((out + sep).toLowerCase().startsWith(root.toLowerCase()))
-  throw Error('Keep the access code outside this project.')
-if (existsSync(out)) throw Error('Choose a new access code file. Existing codes are never overwritten.')
-const child = spawn(python, [resolve(root, 'tools/read.py'), resolve(manifest)], {
-  windowsHide: true,
-  stdio: ['ignore', 'pipe', 'inherit'],
-})
-const [gz, [exitCode]] = await Promise.all([
-  buffer(child.stdout.pipe(createGzip({ level: 8 }))),
-  once(child, 'close'),
-])
-if (exitCode !== 0 || gz.byteLength < 20) throw Error('Data packaging failed.')
-const iv = randomBytes(12),
-  key = randomBytes(32),
-  magic = Buffer.from('ATLAS001')
-const enc = createCipheriv('aes-256-gcm', key, iv)
-enc.setAAD(magic)
-const body = Buffer.concat([enc.update(gz), enc.final()])
-const tag = enc.getAuthTag()
-const check = createDecipheriv('aes-256-gcm', key, iv)
-check.setAAD(magic)
-check.setAuthTag(tag)
-if (!Buffer.concat([check.update(body), check.final()]).equals(gz))
-  throw Error('Encryption verification failed.')
-mkdirSync(resolve(root, 'private'), { recursive: true })
-mkdirSync(dirname(out), { recursive: true })
-writeFileSync(out, key.toString('base64url') + '\n', { mode: 0o600, flag: 'wx' })
-writeFileSync(resolve(root, 'private/snapshot.bin'), Buffer.concat([magic, iv, body, tag]))
-console.log(
-  'Verified an encrypted snapshot of',
-  body.length,
-  'bytes. The access code is in the separate local file.',
-)
+}
+
+function main() {
+  const args = process.argv.slice(2)
+  if (args.length < 3) {
+    console.error('Usage: node tools/pack.mjs <output.bin> <key_output.txt> <file1.xlsx> [file2.xlsx ...]')
+    process.exit(1)
+  }
+
+  const [outBin, keyFile, ...workbooks] = args
+  const pyCmd = process.platform === 'win32' ? 'python' : 'python3'
+  const scriptPath = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'pack_workbooks.py')
+
+  const proc = spawnSync(pyCmd, [scriptPath, ...workbooks], {
+    maxBuffer: 512 * 1024 * 1024,
+    encoding: 'buffer',
+  })
+
+  if (proc.status !== 0) {
+    console.error('Workbook reader failed:', proc.stderr?.toString('utf8'))
+    process.exit(proc.status || 1)
+  }
+
+  const rawJson = proc.stdout
+  const gz = zlib.gzipSync(rawJson, { level: 8 })
+
+  const masterKey = crypto.randomBytes(32)
+  const snapshotKey = deriveSnapshotKey(masterKey)
+  const iv = crypto.randomBytes(12)
+
+  const cipher = crypto.createCipheriv('aes-256-gcm', snapshotKey, iv)
+  cipher.setAAD(AAD_SNAPSHOT)
+  const ciphertext = Buffer.concat([cipher.update(gz), cipher.final()])
+  const authTag = cipher.getAuthTag()
+
+  // Self-verify decryption before writing
+  const decipher = crypto.createDecipheriv('aes-256-gcm', snapshotKey, iv)
+  decipher.setAAD(AAD_SNAPSHOT)
+  decipher.setAuthTag(authTag)
+  const verified = Buffer.concat([decipher.update(ciphertext), decipher.final()])
+  if (!verified.equals(gz)) {
+    throw new Error('AES-256-GCM self-verification failed')
+  }
+
+  const payload = Buffer.concat([MAGIC, iv, ciphertext, authTag])
+  fs.mkdirSync(path.dirname(path.resolve(outBin)), { recursive: true })
+  fs.writeFileSync(outBin, payload)
+
+  fs.mkdirSync(path.dirname(path.resolve(keyFile)), { recursive: true })
+  const code = masterKey.toString('base64url')
+  fs.writeFileSync(keyFile, code + '\n', { mode: 0o600 })
+
+  const parsed = JSON.parse(rawJson.toString('utf8'))
+  const totalRows = parsed.sheets.reduce((acc, s) => acc + s.meta.rows, 0)
+  console.log(
+    `Packed ${parsed.sheets.length} sheet(s), ${totalRows.toLocaleString()} rows -> ${outBin} (${(payload.length / (1024 * 1024)).toFixed(2)} MB encrypted)`
+  )
+}
+
+main()

@@ -1,57 +1,34 @@
-# Atlas shared workbook viewer
+# Atlas Platform V2 — Trade & Competitive Intelligence Workbench
 
-[Open Atlas on Netlify](https://atlas-review-ab3uei.netlify.app)
+A fast, zero-knowledge, browser-native trade data analysis, portfolio cross-sell, and competitor benchmarking workbench built for **Sarv Biolabs Private Limited**.
 
-This is the read-only version of Atlas. Recipients can explore both worksheets, filter and sort the full dataset, use fuzzy and regular expression searches, inspect data quality, build pivots, view time series, save encrypted views in the current browser and export results. The source workbook stays unchanged. The browser runs a web worker and needs enough memory for the expanded data. Use a recent desktop browser for large files.
+## What's New in V2
+- **100% Native `shadcn/ui` + Magic UI Setup**: Initialized with the official `shadcn` CLI (`components.json`, `base-nova` Base UI + Tailwind CSS v4 + `cva` + `tw-animate-css`) and official Magic UI registry (`border-beam.tsx`), with zero unused Radix dependencies.
+- **Feb 2026 Export-Only Starter Snapshot**: Pre-seeded `public/snapshot.bin` (6.19 MB encrypted) contains **only** `Month_ch_29_Exp_Feb_26.xlsx` → `Sheet1` (**48,392 rows**). Upload additional workbooks (Jan 2026 Export, 2024 Import, Ch. 30, etc.) dynamically in-app via Upload (stored encrypted in OPFS/IndexedDB).
+- **Sarv Biolabs 33-Product Portfolio Hub**: Pre-mapped catalog of all 32 commercial Sarv Biolabs products + Rezafungin pipeline across 5 categories (*Oncology APIs*, *Antifungal & Immunomodulatory APIs*, *Hyoscine & Derivatives*, *Phyto & Specialty APIs*, *Intermediate Portfolio*) with live market qty (`kg`), Sarv Biolabs share %, outlier-protected avg rates, and encrypted editable search aliases.
+- **1-Click Portfolio Cross-Sell Matrix**: Identifies foreign buyers and Indian importers already purchasing one portfolio molecule who are not yet buying related Sarv Biolabs molecules in the same therapeutic category.
+- **Head-to-Head Competitor Benchmarking**: Benchmarks **Sarv Biolabs Private Limited** against **India Glycols Limited (Enature)**, **Sumar Biotech LLP**, **Hetero Group**, **MSN Group**, and **Omnigen** with quantity-first (`kg`) tables, outlier-protected rate ranges, an **ECharts 6 Sankey Trade Flow** chart, and a **Country White-Space / Gap Analysis** table.
+- **Multi-Grain & Indian FY Analytics**: Switch Overview and Pivot timelines across `Day`, `Week`, `Month`, `Quarter`, `Year`, and `Indian FY (Apr–Mar)` with period-over-period % deltas and a Log/Broken-Axis toggle for extreme outliers.
+- **Optional Netlify Edge Function Auth**: Includes `netlify/edge-functions/atlas-gate.ts` for gating `/snapshot.bin` behind an `HttpOnly; Secure; SameSite=Strict` signed session cookie on Netlify.
 
-The Windows app handles uploads and any optional Elasticsearch connection. This site does not connect to the Windows app. Publishing a new workbook requires a new snapshot.
+## Quick Start (Windows 11 — Native, Zero Docker)
+1. Double-click **`start-atlas.bat`** (or right-click **`start-atlas.ps1`** → *Run with PowerShell*).
+2. Open `http://127.0.0.1:4173`.
+3. Paste the access code from **`Atlas-V2-access-code.txt`** to unlock the pre-seeded Feb 2026 Export snapshot.
 
-For the February export workbook, the headline, Explorer, charts, rankings and first pivot measure use the recorded `FOB in INR` field. INR values use Indian digit grouping. The supplied USD field remains available for comparison in pivots, charts and exports. Exports retain the source column names and recorded values.
-
-## Trade directory
-
-The trade directory opens on compatible sheets. Choose a destination, then a buyer group, then a supplier to inspect their relationship. Query and date filters apply throughout. The directory groups by normalized names with case and whitespace ignored. Similar-name suggestions leave group identities separate. Buyer groups are scoped to a destination.
-
-`To Order` and similar buyer labels are grouped under Buyer withheld. Blank, placeholder and numeric-only party names are treated as unidentified. These rows remain in the totals. FOB uses the recorded INR field. Quantity totals stay separate by unit. Export summary downloads all groups matching the current directory search. View source rows opens the exact shipment rows in Explorer.
-
-The shared directory uses the February snapshot. January was used as a design reference.
-
-### Manager views
-
-- **Destinations** shows each recorded quantity unit separately at the country, buyer and supplier levels. Select All suppliers in this destination for suppliers across every buyer group, including withheld buyers.
-- Select one quantity unit and one HS code to compare recorded INR unit rates. Minimum, maximum and weighted average use rows with a recorded rate and positive quantity. Price figures can vary within an HS code. Export summaries include separate quantities, the chosen rate basis, and eligible and excluded line counts. Weekly, monthly and yearly rows include only recorded shipments.
-- **Companies** searches across destinations, by buyer or supplier role. Name and address suggestions can be reviewed and explicitly viewed together for an analysis. Source identities are preserved and the platform does not infer a legal-entity match. **India by state** uses conservative address evidence and puts missing or conflicting evidence in State unknown.
-
-Ask Atlas is disabled in the shared release. For local question-box testing, set `ATLAS_ENABLE_ASK=1` when building. Clear it when preparing a release that omits the question box.
-
-**Smart search** checks literal words first within the selected rows and filters. On zero hits it tries plausible spelling variants for ordinary words and marks those results. Numeric-only references, HS codes and quoted phrases are kept literal. The identical bundled engine runs on localhost and on a static HTTPS deployment. The alternate standalone Windows app also offers its own local fuzzy search and an opt-in Elasticsearch adapter, which needs a configured server.
-
-## Access
-
-Send the HTTPS link and the contents of the access code file through separate channels. The 43-character code is a random 256-bit key. Treat it as confidential. The encrypted file can be downloaded publicly. Anyone with the code can recover every field in the published worksheets, including contact details. There are no individual user accounts. Exported CSV files contain readable data. Locking the page after 30 minutes of inactivity does not erase downloads.
-
-The packer gzips the selected import and encrypts it using AES-256-GCM. The browser decrypts it locally. Keep access codes and data out of Git, logs, URLs and Netlify environment variables. Restrict deployment permissions to trusted maintainers because the deployed JavaScript handles the key. Repack to change the key for future releases. Retire earlier deployments separately. Previously saved files cannot be revoked.
-
-## Test and publish
-
-Use Node 24, npm, the Netlify CLI, and a local Python environment with DuckDB 2.0.1. Run from the repository root. The tests use synthetic fixtures and need no private data.
-
-```powershell
-npm ci
-npm test
+## CLI Commands
+```bash
+npm install        # Install dependencies (Node 20+ recommended)
+npm run dev        # Start dev server
+npm run test       # Run Vitest security, schema, portfolio & snapshot tests
+npm run build      # Typecheck + production build + SHA-384 SRI injection
+npm run preview    # Preview production dist/ locally
 ```
 
-Select the manifest for one specific import under the Windows Atlas data directory. Choose a fresh destination for the access code outside this repository. Replace the sample paths.
-
-```powershell
-node tools/pack.mjs python "C:\Atlas\data\IMPORT_ID\manifest.json" "C:\Private\new-code.txt"
-npm run build
+## Repacking Your Own Encrypted Snapshot
+```bash
+node tools/pack.mjs public/snapshot.bin ./new-access-code.txt path/to/Month_ch_29_Exp_Feb_26.xlsx
 ```
 
-The packer checks all sheet counts and verifies the encrypted bytes before writing the files. Stop if any step fails. A build requires the encrypted file in `private/snapshot.bin`. Code-only changes can reuse the existing encrypted file. Review the contents of `dist` before publishing. Serve that directory on localhost for testing. Check the totals, lock screen and exports with the intended code.
-
-```powershell
-netlify deploy --prod --dir=dist --no-build --site=55c9a195-9898-495a-a6c1-c8270a4d0254
-```
-
-Only the static build, its local assets and the encrypted snapshot are published. Git pushes do not trigger deployment. Never use the repository root or the desktop data directory as the publish directory. The repository excludes the Netlify local configuration, data, access codes, build output and dependencies.
+## Deploying to Netlify
+Drop the `dist/` folder into Netlify Drop, or connect the repository to Netlify (`netlify.toml` and `public/_headers` are pre-configured with CSP Level 3, HSTS, and `no-store` cache headers for `snapshot.bin`).
