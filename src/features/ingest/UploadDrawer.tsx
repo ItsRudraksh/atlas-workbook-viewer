@@ -192,7 +192,7 @@ export function UploadDrawer({
                 {file ? file.name : 'Drop an .xlsx or .csv workbook here'}
               </p>
               <p className="mt-1 text-xs text-ink-muted">
-                Click to browse. Working summaries and scratchpad tabs are automatically skipped.
+                Click to browse (up to 200 MB). Working summaries and scratchpad tabs are automatically skipped.
               </p>
             </div>
 

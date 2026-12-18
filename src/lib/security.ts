@@ -5,7 +5,7 @@ export const SNAPSHOT_MAGIC = 'ATLAS002'
 export const AAD_SNAPSHOT = 'Atlas/snapshot/v2'
 export const AAD_VIEWS = 'Atlas/views/v2'
 export const AAD_UPLOADS = 'Atlas/uploads/v2'
-export const MAX_UNCOMPRESSED_BYTES = 150 * 1024 * 1024 // 150 MB strict gzip-bomb cap (F-06)
+export const MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024 // 1 GB strict gzip-bomb cap (F-06, supports 200 MB / 1M+ row workbooks)
 
 const TEXT_ENCODER = new TextEncoder()
 const TEXT_DECODER = new TextDecoder('utf-8', { fatal: true })

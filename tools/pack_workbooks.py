@@ -16,6 +16,10 @@ import openpyxl
 
 NA_TOKENS = {"", "n/a", "na", "null", "none", "-", "--", "nil"}
 WITHHELD_RE = re.compile(r"^(M\s*/\s*S\.?\s*)?TO[\s\-]+(THE[\s\-]+)?ORDER\b", re.I)
+DERIVED_SHEET_RE = re.compile(
+    r"\b(detail|summary|pivot|thio|colchicine|colc\d*|hyoscine|hyosicine|country\s*(wise|hbb|col|thio))\b",
+    re.I,
+)
 
 EXPORT_REQUIRED = {"exporter names", "importer names", "foreign country"}
 IMPORT_REQUIRED = {"exporter names", "importer names", "origin country"}
@@ -52,6 +56,8 @@ def parse_date(val: Any) -> str:
     s = str(val).strip()
     if not s or s.lower() in NA_TOKENS:
         return ""
+    if re.match(r"^\d{4}-\d{2}-\d{2}", s):
+        return s[:10]
     for fmt in ("%d-%b-%Y", "%d-%m-%Y", "%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%B-%Y"):
         try:
             return datetime.strptime(s, fmt).strftime("%Y-%m-%d")
@@ -85,12 +91,23 @@ def classify_material(desc: str, unit: str) -> str:
     return "API"
 
 
-def is_working_sheet(name: str, headers_norm: set[str]) -> bool:
+def is_full_raw_export_schema(headers_norm: set[str], max_row: int | None) -> bool:
+    if not EXPORT_REQUIRED.issubset(headers_norm):
+        return False
+    has_rich = ("hs code" in headers_norm) or ("bill no." in headers_norm) or ("exporter address & state" in headers_norm)
+    return (len(headers_norm) >= 14 and has_rich) or (max_row is not None and max_row >= 5000)
+
+
+def is_working_sheet(name: str, headers_norm: set[str], max_row: int | None, workbook_has_full_raw: bool) -> bool:
     low = name.strip().lower()
-    if low == "sheet2" or "detail" in low or low in ("thio", "colchicine", "hyoscine"):
+    if low == "sheet2" or DERIVED_SHEET_RE.search(low):
         return True
     if not (EXPORT_REQUIRED.issubset(headers_norm) or IMPORT_REQUIRED.issubset(headers_norm)):
         return True
+    if workbook_has_full_raw and EXPORT_REQUIRED.issubset(headers_norm):
+        has_rich = ("hs code" in headers_norm) or ("bill no." in headers_norm)
+        if not has_rich and len(headers_norm) < 12 and (max_row is None or max_row < 2000):
+            return True
     return False
 
 
@@ -100,12 +117,14 @@ def process_workbook(path: Path) -> list[dict[str, Any]]:
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     results = []
 
+    # First pass: inspect headers of all sheets to detect if workbook has a full raw export sheet
+    sheet_headers: dict[str, tuple[list[str] | None, int, set[str], int | None]] = {}
+    workbook_has_full_raw = False
     for sheet_name in wb.sheetnames:
         ws = wb[sheet_name]
-        rows_iter = ws.iter_rows(values_only=True)
         header_row = None
         header_idx = 0
-        for idx, row in enumerate(rows_iter, start=1):
+        for idx, row in enumerate(ws.iter_rows(values_only=True), start=1):
             if idx > 5:
                 break
             non_empty = [clean_str(c) for c in row if clean_str(c)]
@@ -113,14 +132,17 @@ def process_workbook(path: Path) -> list[dict[str, Any]]:
                 header_row = [clean_str(c) for c in row]
                 header_idx = idx
                 break
+        norm_set = {h.lower() for h in (header_row or []) if h}
+        if is_full_raw_export_schema(norm_set, ws.max_row):
+            workbook_has_full_raw = True
+        sheet_headers[sheet_name] = (header_row, header_idx, norm_set, ws.max_row)
 
+    for sheet_name in wb.sheetnames:
+        header_row, header_idx, norm_set, max_row = sheet_headers[sheet_name]
         if not header_row:
             continue
 
-        norm_map = {h.lower(): i for i, h in enumerate(header_row) if h}
-        norm_set = set(norm_map.keys())
-
-        if is_working_sheet(sheet_name, norm_set):
+        if is_working_sheet(sheet_name, norm_set, max_row, workbook_has_full_raw):
             continue
 
         if EXPORT_REQUIRED.issubset(norm_set):
@@ -129,6 +151,10 @@ def process_workbook(path: Path) -> list[dict[str, Any]]:
             direction = "IMPORT"
         else:
             continue
+
+        norm_map = {h.lower(): i for i, h in enumerate(header_row) if h}
+        ws = wb[sheet_name]
+        rows_iter = ws.iter_rows(min_row=header_idx + 1, values_only=True)
 
         def col(row_tuple: tuple, *candidates: str) -> Any:
             for cand in candidates:
@@ -145,11 +171,9 @@ def process_workbook(path: Path) -> list[dict[str, Any]]:
         for r_idx, row_tuple in enumerate(rows_iter, start=header_idx + 1):
             if not row_tuple or all(v is None or str(v).strip() == "" for v in row_tuple):
                 continue
-            # Skip repeated mid-sheet headers (e.g. 2024 import unit block headers)
             first_cell = clean_str(row_tuple[0]).lower()
             if first_cell in ("bill of entry date", "shipping bill date", "bill no."):
                 continue
-            # Skip Excel subtotal/sum rows where date & party are blank
             rec_date = parse_date(col(row_tuple, "shipping bill date", "bill of entry date", "be date", "date"))
             exporter = clean_str(col(row_tuple, "exporter names", "exporter name", "supplier"))
             importer = clean_str(col(row_tuple, "importer names", "importer name", "buyer"))
@@ -190,34 +214,41 @@ def process_workbook(path: Path) -> list[dict[str, Any]]:
             ex_rate = clean_num(col(row_tuple, "exchange rate (usd)"))
             drawback = clean_num(col(row_tuple, "drawback"))
 
-            # Derive USD/INR on Import extracts when only FC + Invoice Currency are present
-            if direction == "IMPORT":
-                if currency == "USD":
-                    if unit_rate_usd is None and unit_rate_fc is not None:
-                        unit_rate_usd = unit_rate_fc
-                    if total_usd is None and total_fc is not None:
-                        total_usd = total_fc
-                    # Normalize per-gram USD rate to per-kg USD rate if unit is GMS
-                    if unit in ("GMS", "GM", "G") and unit_rate_usd is not None and qty_kg and total_usd is not None:
-                        unit_rate_usd = round(total_usd / qty_kg, 4)
-                elif currency == "INR":
-                    if unit_rate_inr is None and unit_rate_fc is not None:
-                        unit_rate_inr = unit_rate_fc
-                    if total_inr is None and total_fc is not None:
-                        total_inr = total_fc
+            # Derive total FC when only Quantity + Unit Rate in FC are present (e.g. 2024-2025.xlsx Sheet1)
+            if total_fc is None and qty is not None and unit_rate_fc is not None:
+                total_fc = round(qty * unit_rate_fc, 4)
+
+            # Derive USD/INR totals & unit rates when exchange columns are absent
+            if currency == "USD":
+                if unit_rate_usd is None and unit_rate_fc is not None:
+                    unit_rate_usd = unit_rate_fc
+                if total_usd is None and total_fc is not None:
+                    total_usd = total_fc
+                if (
+                    unit in ("GMS", "GM", "G")
+                    and unit_rate_usd is not None
+                    and qty_kg
+                    and total_usd is not None
+                    and col(row_tuple, "unit rate in usd (exchange)") is None
+                ):
+                    unit_rate_usd = round(total_usd / qty_kg, 4)
+            elif currency == "INR":
+                if unit_rate_inr is None and unit_rate_fc is not None:
+                    unit_rate_inr = unit_rate_fc
+                if total_inr is None and total_fc is not None:
+                    total_inr = total_fc
 
             partner_country = clean_str(col(row_tuple, "foreign country", "origin country")).upper()
             region = clean_str(col(row_tuple, "region")).upper()
             bill_no = clean_str(col(row_tuple, "bill no.", "bill of entry no."))
             exp_addr = clean_str(col(row_tuple, "exporter address & state", "exporter address"))
             imp_addr = clean_str(col(row_tuple, "importer address"))
-            ind_port = clean_str(col(row_tuple, "indian port")).upper()
+            ind_port = clean_str(col(row_tuple, "indian port", "party", "port of loading")).upper()
             for_port = clean_str(col(row_tuple, "foreign port")).upper()
             mode = clean_str(col(row_tuple, "mode")).upper()
             cha_name = clean_str(col(row_tuple, "cha_name"))
             invoice_no = clean_str(col(row_tuple, "invoice no."))
 
-            # Compact positional tuple (26 fields)
             compact_rows.append([
                 r_idx,
                 rec_date,

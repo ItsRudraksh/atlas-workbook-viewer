@@ -14,12 +14,18 @@ import {
   normalizeUnitKg,
 } from '@/lib/schema'
 import { toNullProtoMap } from '@/lib/security'
+import { openStreamingXlsx } from '@/lib/streamXlsx'
 
-const MAX_FILE_BYTES = 80 * 1024 * 1024 // 80 MB security guard (F-06)
+export const MAX_FILE_BYTES = 200 * 1024 * 1024 // 200 MB upload guard (F-06)
+const STREAMING_THRESHOLD_BYTES = 20 * 1024 * 1024 // Stream OOXML above 20 MB to avoid V8 512 MB string cap
+const PREVIEW_SAMPLE_ROWS = 250
 const NA_TOKENS = new Set(['', 'n/a', 'na', 'null', 'none', '-', '--', 'nil'])
 
 const EXPORT_REQUIRED = ['exporter names', 'importer names', 'foreign country']
 const IMPORT_REQUIRED = ['exporter names', 'importer names', 'origin country']
+
+const DERIVED_SHEET_NAME_RE =
+  /\b(detail|summary|pivot|thio|colchicine|colc\d*|hyoscine|hyosicine|country\s*(wise|hbb|col|thio))\b/i
 
 export interface IngestRequest {
   id: number
@@ -65,8 +71,8 @@ function parseExcelDate(val: unknown): string {
   const s = String(val).trim()
   if (!s || NA_TOKENS.has(s.toLowerCase())) return ''
 
-  // YYYY-MM-DD
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  // YYYY-MM-DD (or YYYY-MM-DD HH:MM:SS)
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10)
 
   // DD-MMM-YYYY (e.g. 12-Feb-2026)
   const monMap: Record<string, string> = {
@@ -104,7 +110,7 @@ function validateFileSecurity(fileName: string, byteLength: number): string[] {
   const warnings: string[] = []
   if (byteLength > MAX_FILE_BYTES) {
     throw new Error(
-      `File "${fileName}" exceeds the 80 MB upload safety limit (${(byteLength / (1024 * 1024)).toFixed(1)} MB).`,
+      `File "${fileName}" exceeds the 200 MB upload safety limit (${(byteLength / (1024 * 1024)).toFixed(1)} MB).`,
     )
   }
   const ext = fileName.toLowerCase().split('.').pop() ?? ''
@@ -119,7 +125,9 @@ function validateFileSecurity(fileName: string, byteLength: number): string[] {
   return warnings
 }
 
-function detectHeaderRow(rows: unknown[][]): { headerIdx: number; headers: string[]; normMap: Record<string, number> } | null {
+function detectHeaderRow(
+  rows: unknown[][],
+): { headerIdx: number; headers: string[]; normMap: Record<string, number> } | null {
   const maxScan = Math.min(rows.length, 6)
   for (let i = 0; i < maxScan; i++) {
     const row = rows[i]
@@ -137,11 +145,19 @@ function detectHeaderRow(rows: unknown[][]): { headerIdx: number; headers: strin
   return null
 }
 
+function isFullRawExportSchema(normMap: Record<string, number>, colCount: number, rowCount: number): boolean {
+  const hasExport = EXPORT_REQUIRED.every((k) => k in normMap)
+  if (!hasExport) return false
+  const hasRichIdentifier = 'hs code' in normMap || 'bill no.' in normMap || 'exporter address & state' in normMap
+  return (colCount >= 14 && hasRichIdentifier) || rowCount >= 5000
+}
+
 function classifySheet(
   sheetName: string,
   headers: string[],
   normMap: Record<string, number>,
   rowCount: number,
+  workbookHasFullRawExport = false,
 ): {
   classification: IngestSheetPreview['classification']
   recommended: boolean
@@ -149,10 +165,11 @@ function classifySheet(
   direction: TradeDirection
 } {
   const low = sheetName.trim().toLowerCase()
+  const nonEmptyColCount = headers.filter(Boolean).length
   const hasExport = EXPORT_REQUIRED.every((k) => k in normMap)
   const hasImport = IMPORT_REQUIRED.every((k) => k in normMap)
 
-  if (low === 'sheet2' || headers.filter(Boolean).length < 6 || rowCount <= 1) {
+  if (low === 'sheet2' || nonEmptyColCount < 6 || rowCount <= 1) {
     return {
       classification: 'scratchpad',
       recommended: false,
@@ -161,23 +178,25 @@ function classifySheet(
     }
   }
 
-  if (
-    low.includes('detail') ||
-    low === 'thio' ||
-    low === 'colchicine' ||
-    low === 'hyoscine' ||
-    low.includes('summary') ||
-    low.includes('pivot')
-  ) {
+  if (DERIVED_SHEET_NAME_RE.test(low)) {
     return {
       classification: 'working_summary',
       recommended: false,
-      reason: 'Working summary or derived analysis tab (excluded by default to avoid double counting)',
+      reason: 'Working summary or derived product/country tab (excluded by default to avoid double counting)',
       direction: hasImport ? 'IMPORT' : 'EXPORT',
     }
   }
 
   if (hasExport) {
+    const hasRichIdentifier = 'hs code' in normMap || 'bill no.' in normMap
+    if (workbookHasFullRawExport && !hasRichIdentifier && nonEmptyColCount < 12 && rowCount < 2000) {
+      return {
+        classification: 'working_summary',
+        recommended: false,
+        reason: 'Derived subset extract alongside full raw export sheet (excluded by default to avoid double counting)',
+        direction: 'EXPORT',
+      }
+    }
     return {
       classification: 'raw_export',
       recommended: true,
@@ -203,7 +222,11 @@ function classifySheet(
   }
 }
 
-function detectChapterFromRows(rows: unknown[][], headerIdx: number, normMap: Record<string, number>): TradeChapter {
+function detectChapterFromRows(
+  rows: unknown[][],
+  headerIdx: number,
+  normMap: Record<string, number>,
+): TradeChapter {
   const chIdx = normMap['chapter']
   const hsIdx = normMap['hs code'] ?? normMap['hsn code'] ?? normMap['itchs']
   const seen = new Set<string>()
@@ -224,6 +247,154 @@ function detectChapterFromRows(rows: unknown[][], headerIdx: number, normMap: Re
   return 'OTHER'
 }
 
+function buildCanonicalRow(
+  row: unknown[],
+  rIdx: number,
+  sheetId: string,
+  direction: TradeDirection,
+  normMap: Record<string, number>,
+): CanonicalTradeRow | null {
+  if (!Array.isArray(row) || row.every((v) => v === null || v === undefined || String(v).trim() === '')) {
+    return null
+  }
+
+  const firstCell = cleanStr(row[0]).toLowerCase()
+  if (firstCell === 'bill of entry date' || firstCell === 'shipping bill date' || firstCell === 'bill no.') {
+    return null
+  }
+
+  const col = (...candidates: string[]): unknown => {
+    for (const c of candidates) {
+      const idx = normMap[c]
+      if (idx !== undefined && idx < row.length) return row[idx]
+    }
+    return null
+  }
+
+  const recDate = parseExcelDate(col('shipping bill date', 'bill of entry date', 'be date', 'date'))
+  const exporterName = cleanStr(col('exporter names', 'exporter name', 'supplier'))
+  const importerName = cleanStr(col('importer names', 'importer name', 'buyer'))
+  const productDesc = cleanStr(col('product description', 'item description', 'product'))
+  if (!exporterName && !importerName && !productDesc) return null
+
+  let hsCode = cleanStr(col('hs code', 'hsn code', 'itchs'))
+  if (hsCode.endsWith('.0')) hsCode = hsCode.slice(0, -2)
+  let chRaw = cleanStr(col('chapter'))
+  if (chRaw.endsWith('.0')) chRaw = chRaw.slice(0, -2)
+  if (!chRaw && hsCode.length >= 2) chRaw = hsCode.slice(0, 2)
+  const chapter: TradeChapter = chRaw === '29' || chRaw === '30' ? chRaw : 'OTHER'
+
+  const quantity = cleanNum(col('quantity'))
+  const unit = cleanStr(col('unit quantity', 'unit quantity code', 'uqc', 'unit')).toUpperCase()
+  const qtyKg = normalizeUnitKg(quantity, unit)
+  const materialClass = classifyMaterial(productDesc, unit)
+
+  const invoiceCurrency = cleanStr(col('currency', 'invoice currency')).toUpperCase()
+  const unitRateFc = cleanNum(col('unit rate in fc', 'unit value as per the invoice'))
+  let totalValueFc = cleanNum(col('total value in fc', 'total value in foreign currency'))
+  let unitRateUsd = cleanNum(col('unit rate in usd (exchange)'))
+  let totalValueUsd = cleanNum(col('total value in usd (exchange)'))
+  let unitRateInr = cleanNum(col('unit rate in inr'))
+  let totalValueInr = cleanNum(col('fob in inr', 'assessable value in inr', 'cif in inr'))
+  const exchangeRateUsd = cleanNum(col('exchange rate (usd)'))
+  const drawback = cleanNum(col('drawback'))
+
+  // Derive total FC when only Quantity + Unit Rate in FC are present (e.g. 15-col 2024-2025.xlsx Sheet1)
+  if (totalValueFc === null && quantity !== null && unitRateFc !== null) {
+    totalValueFc = Number((quantity * unitRateFc).toFixed(4))
+  }
+
+  // Derive USD / INR totals & unit rates for both Export and Import sheets when exchange columns are absent
+  if (invoiceCurrency === 'USD') {
+    if (unitRateUsd === null && unitRateFc !== null) unitRateUsd = unitRateFc
+    if (totalValueUsd === null && totalValueFc !== null) totalValueUsd = totalValueFc
+    if (
+      (unit === 'GMS' || unit === 'GM' || unit === 'G') &&
+      unitRateUsd !== null &&
+      qtyKg &&
+      totalValueUsd !== null &&
+      col('unit rate in usd (exchange)') === null
+    ) {
+      unitRateUsd = Number((totalValueUsd / qtyKg).toFixed(4))
+    }
+  } else if (invoiceCurrency === 'INR') {
+    if (unitRateInr === null && unitRateFc !== null) unitRateInr = unitRateFc
+    if (totalValueInr === null && totalValueFc !== null) totalValueInr = totalValueFc
+  }
+
+  const partnerCountry = cleanStr(col('foreign country', 'origin country')).toUpperCase()
+  const region = cleanStr(col('region')).toUpperCase()
+  const billNo = cleanStr(col('bill no.', 'bill of entry no.'))
+  const exporterAddress = cleanStr(col('exporter address & state', 'exporter address'))
+  const importerAddress = cleanStr(col('importer address'))
+  const indianPort = cleanStr(col('indian port', 'party', 'port of loading')).toUpperCase()
+  const foreignPort = cleanStr(col('foreign port')).toUpperCase()
+  const mode = cleanStr(col('mode')).toUpperCase()
+  const chaName = cleanStr(col('cha_name'))
+  const invoiceNo = cleanStr(col('invoice no.'))
+
+  const exporterCanonical = canonicalizeParty(exporterName)
+  const importerCanonical = canonicalizeParty(importerName)
+  const isBuyerWithheld = direction === 'EXPORT' ? isWithheldBuyer(importerName) : false
+  const indianParty = direction === 'EXPORT' ? exporterCanonical : importerCanonical
+  const foreignParty =
+    direction === 'EXPORT'
+      ? isBuyerWithheld
+        ? 'TO THE ORDER (WITHHELD)'
+        : importerCanonical
+      : exporterCanonical
+  const indianState = extractIndianState(direction === 'EXPORT' ? exporterAddress : importerAddress)
+
+  return {
+    id: rIdx + 1,
+    sheetId,
+    sourceRow: rIdx + 1,
+    direction,
+    chapter,
+    date: recDate,
+    month: recDate.length >= 7 ? recDate.slice(0, 7) : '',
+    year: recDate.length >= 4 ? Number(recDate.slice(0, 4)) || null : null,
+    billNo,
+    hsCode,
+    hs4: hsCode.length >= 4 ? hsCode.slice(0, 4) : hsCode,
+    productDesc,
+    materialClass,
+    exporterName,
+    exporterCanonical,
+    exporterAddress,
+    importerName,
+    importerCanonical,
+    importerAddress,
+    isBuyerWithheld,
+    indianParty,
+    foreignParty,
+    partnerCountry,
+    region,
+    indianState,
+    indianPort,
+    foreignPort,
+    mode,
+    quantity,
+    unit,
+    qtyKg,
+    invoiceCurrency,
+    unitRateFc,
+    totalValueFc,
+    unitRateUsd,
+    totalValueUsd,
+    unitRateInr,
+    totalValueInr,
+    exchangeRateUsd,
+    drawback,
+    chaName,
+    invoiceNo,
+  }
+}
+
+function shouldStreamXlsx(fileName: string, byteLength: number): boolean {
+  return fileName.toLowerCase().endsWith('.xlsx') && byteLength > STREAMING_THRESHOLD_BYTES
+}
+
 export async function previewWorkbook(
   fileName: string,
   buffer: ArrayBuffer,
@@ -233,23 +404,64 @@ export async function previewWorkbook(
   const fileHash = await computeFileHashHex(buffer)
   const existingSet = new Set(existingFingerprints)
 
-  const wb = XLSX.read(buffer, { type: 'array', dense: true, cellDates: true })
+  type RawPreviewCandidate = {
+    sheetName: string
+    aoa: unknown[][]
+    totalRowCount: number
+    detected: ReturnType<typeof detectHeaderRow>
+  }
+
+  const candidates: RawPreviewCandidate[] = []
+
+  if (shouldStreamXlsx(fileName, buffer.byteLength)) {
+    const handle = openStreamingXlsx(buffer)
+    for (const s of handle.sheets) {
+      const sample: unknown[][] = []
+      let dimRows: number | null = null
+      handle.streamSheetRows(s.targetPath, {
+        maxRows: PREVIEW_SAMPLE_ROWS,
+        onDimension: (n) => {
+          dimRows = n
+        },
+        onRow: (_idx, cells) => {
+          sample.push(cells)
+        },
+      })
+      const detected = detectHeaderRow(sample)
+      const totalRowCount = dimRows ?? sample.length
+      candidates.push({ sheetName: s.name, aoa: sample, totalRowCount, detected })
+    }
+  } else {
+    const wb = XLSX.read(buffer, { type: 'array', dense: true, cellDates: true })
+    for (const sheetName of wb.SheetNames) {
+      const ws = wb.Sheets[sheetName]
+      if (!ws) continue
+      const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, defval: null })
+      const detected = detectHeaderRow(aoa)
+      candidates.push({ sheetName, aoa, totalRowCount: aoa.length, detected })
+    }
+  }
+
+  const workbookHasFullRawExport = candidates.some(
+    (c) =>
+      c.detected !== null &&
+      isFullRawExportSchema(
+        c.detected.normMap,
+        c.detected.headers.filter(Boolean).length,
+        Math.max(0, c.totalRowCount - c.detected.headerIdx - 1),
+      ),
+  )
+
   const previews: IngestSheetPreview[] = []
-
-  for (const sheetName of wb.SheetNames) {
-    const ws = wb.Sheets[sheetName]
-    if (!ws) continue
-    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, defval: null })
-    const detected = detectHeaderRow(aoa)
-
-    if (!detected) {
+  for (const c of candidates) {
+    if (!c.detected) {
       previews.push({
-        sheetName,
+        sheetName: c.sheetName,
         classification: 'scratchpad',
         recommended: false,
         reason: 'No recognizable header row found in first 6 rows',
-        rowCount: aoa.length,
-        colCount: aoa[0]?.length ?? 0,
+        rowCount: c.totalRowCount,
+        colCount: c.aoa[0]?.length ?? 0,
         detectedDirection: 'EXPORT',
         detectedChapter: 'OTHER',
         headers: [],
@@ -258,24 +470,29 @@ export async function previewWorkbook(
       continue
     }
 
-    const dataRowCount = Math.max(0, aoa.length - detected.headerIdx - 1)
-    const cls = classifySheet(sheetName, detected.headers, detected.normMap, dataRowCount)
-    const chapter = detectChapterFromRows(aoa, detected.headerIdx, detected.normMap)
+    const dataRowCount = Math.max(0, c.totalRowCount - c.detected.headerIdx - 1)
+    const cls = classifySheet(
+      c.sheetName,
+      c.detected.headers,
+      c.detected.normMap,
+      dataRowCount,
+      workbookHasFullRawExport,
+    )
+    const chapter = detectChapterFromRows(c.aoa, c.detected.headerIdx, c.detected.normMap)
 
-    // Check if fingerprint prefix matches an already-loaded sheet
-    const fpPrefix = `${fileHash}:${sheetName.trim()}:`
+    const fpPrefix = `${fileHash}:${c.sheetName.trim()}:`
     const isDuplicate = Array.from(existingSet).some((fp) => fp.startsWith(fpPrefix))
 
     previews.push({
-      sheetName,
+      sheetName: c.sheetName,
       classification: cls.classification,
       recommended: cls.recommended && !isDuplicate,
       reason: isDuplicate ? 'Already loaded in workspace (duplicate fingerprint)' : cls.reason,
       rowCount: dataRowCount,
-      colCount: detected.headers.filter(Boolean).length,
+      colCount: c.detected.headers.filter(Boolean).length,
       detectedDirection: cls.direction,
       detectedChapter: chapter,
-      headers: detected.headers.filter(Boolean),
+      headers: c.detected.headers.filter(Boolean),
       isDuplicate,
     })
   }
@@ -290,11 +507,84 @@ export async function parseWorkbook(
 ): Promise<{ sheets: { meta: DatasetSheetMeta; rows: CanonicalTradeRow[] }[] }> {
   const warnings = validateFileSecurity(fileName, buffer.byteLength)
   const fileHash = await computeFileHashHex(buffer)
-  const wb = XLSX.read(buffer, { type: 'array', dense: true, cellDates: true })
   const selectedSet = new Set(selectedSheetNames)
-
   const parsedSheets: { meta: DatasetSheetMeta; rows: CanonicalTradeRow[] }[] = []
 
+  if (shouldStreamXlsx(fileName, buffer.byteLength)) {
+    const handle = openStreamingXlsx(buffer)
+    for (const s of handle.sheets) {
+      if (selectedSet.size > 0 && !selectedSet.has(s.name)) continue
+
+      const headerProbe: unknown[][] = []
+      let detected: ReturnType<typeof detectHeaderRow> = null
+      let direction: TradeDirection = 'EXPORT'
+      const sheetId = `${fileHash}:${s.name.trim()}`
+      const rows: CanonicalTradeRow[] = []
+      let dateMin: string | null = null
+      let dateMax: string | null = null
+      const chaptersSeen = new Set<string>()
+
+      handle.streamSheetRows(s.targetPath, {
+        onRow: (rIdx, cells) => {
+          if (!detected) {
+            if (rIdx < 6) {
+              headerProbe.push(cells)
+              detected = detectHeaderRow(headerProbe)
+              if (detected) {
+                const cls = classifySheet(s.name, detected.headers, detected.normMap, 10000)
+                direction = cls.direction
+              }
+            }
+            return
+          }
+          if (rIdx <= detected.headerIdx) return
+
+          const canonical = buildCanonicalRow(cells, rIdx, sheetId, direction, detected.normMap)
+          if (!canonical) return
+
+          if (canonical.date) {
+            if (!dateMin || canonical.date < dateMin) dateMin = canonical.date
+            if (!dateMax || canonical.date > dateMax) dateMax = canonical.date
+          }
+          if (canonical.chapter === '29' || canonical.chapter === '30') {
+            chaptersSeen.add(canonical.chapter)
+          }
+          rows.push(canonical)
+        },
+      })
+
+      if (rows.length === 0) continue
+
+      const sheetChapter: TradeChapter =
+        chaptersSeen.size === 1
+          ? (Array.from(chaptersSeen)[0] as TradeChapter)
+          : chaptersSeen.has('29')
+            ? '29'
+            : 'OTHER'
+
+      parsedSheets.push({
+        meta: {
+          id: sheetId,
+          fileName,
+          sheetName: s.name.trim(),
+          fingerprint: `${fileHash}:${s.name.trim()}:${rows.length}`,
+          direction,
+          chapter: sheetChapter,
+          rows: rows.length,
+          dateMin,
+          dateMax,
+          importedAt: new Date().toISOString(),
+          sourceType: 'upload',
+          warnings: [...warnings],
+        },
+        rows,
+      })
+    }
+
+    return { sheets: parsedSheets }
+  }
+
+  const wb = XLSX.read(buffer, { type: 'array', dense: true, cellDates: true })
   for (const sheetName of wb.SheetNames) {
     if (selectedSet.size > 0 && !selectedSet.has(sheetName)) continue
     const ws = wb.Sheets[sheetName]
@@ -309,144 +599,23 @@ export async function parseWorkbook(
     const direction = cls.direction
     const sheetId = `${fileHash}:${sheetName.trim()}`
 
-    const col = (row: unknown[], ...candidates: string[]): unknown => {
-      for (const c of candidates) {
-        const idx = normMap[c]
-        if (idx !== undefined && idx < row.length) return row[idx]
-      }
-      return null
-    }
-
     const rows: CanonicalTradeRow[] = []
     let dateMin: string | null = null
     let dateMax: string | null = null
     const chaptersSeen = new Set<string>()
 
     for (let rIdx = headerIdx + 1; rIdx < aoa.length; rIdx++) {
-      const row = aoa[rIdx]
-      if (!Array.isArray(row) || row.every((v) => v === null || v === undefined || String(v).trim() === '')) {
-        continue
+      const canonical = buildCanonicalRow(aoa[rIdx], rIdx, sheetId, direction, normMap)
+      if (!canonical) continue
+
+      if (canonical.date) {
+        if (!dateMin || canonical.date < dateMin) dateMin = canonical.date
+        if (!dateMax || canonical.date > dateMax) dateMax = canonical.date
       }
-
-      const firstCell = cleanStr(row[0]).toLowerCase()
-      if (firstCell === 'bill of entry date' || firstCell === 'shipping bill date' || firstCell === 'bill no.') {
-        continue
+      if (canonical.chapter === '29' || canonical.chapter === '30') {
+        chaptersSeen.add(canonical.chapter)
       }
-
-      const recDate = parseExcelDate(col(row, 'shipping bill date', 'bill of entry date', 'be date', 'date'))
-      const exporterName = cleanStr(col(row, 'exporter names', 'exporter name', 'supplier'))
-      const importerName = cleanStr(col(row, 'importer names', 'importer name', 'buyer'))
-      const productDesc = cleanStr(col(row, 'product description', 'item description', 'product'))
-      if (!exporterName && !importerName && !productDesc) continue
-
-      if (recDate) {
-        if (!dateMin || recDate < dateMin) dateMin = recDate
-        if (!dateMax || recDate > dateMax) dateMax = recDate
-      }
-
-      let hsCode = cleanStr(col(row, 'hs code', 'hsn code', 'itchs'))
-      if (hsCode.endsWith('.0')) hsCode = hsCode.slice(0, -2)
-      let chRaw = cleanStr(col(row, 'chapter'))
-      if (chRaw.endsWith('.0')) chRaw = chRaw.slice(0, -2)
-      if (!chRaw && hsCode.length >= 2) chRaw = hsCode.slice(0, 2)
-      const chapter: TradeChapter = chRaw === '29' || chRaw === '30' ? chRaw : 'OTHER'
-      if (chapter === '29' || chapter === '30') chaptersSeen.add(chapter)
-
-      const quantity = cleanNum(col(row, 'quantity'))
-      const unit = cleanStr(col(row, 'unit quantity', 'unit quantity code', 'uqc', 'unit')).toUpperCase()
-      const qtyKg = normalizeUnitKg(quantity, unit)
-      const materialClass = classifyMaterial(productDesc, unit)
-
-      const invoiceCurrency = cleanStr(col(row, 'currency', 'invoice currency')).toUpperCase()
-      const unitRateFc = cleanNum(col(row, 'unit rate in fc', 'unit value as per the invoice'))
-      const totalValueFc = cleanNum(col(row, 'total value in fc', 'total value in foreign currency'))
-      let unitRateUsd = cleanNum(col(row, 'unit rate in usd (exchange)'))
-      let totalValueUsd = cleanNum(col(row, 'total value in usd (exchange)'))
-      let unitRateInr = cleanNum(col(row, 'unit rate in inr'))
-      let totalValueInr = cleanNum(col(row, 'fob in inr', 'assessable value in inr', 'cif in inr'))
-      const exchangeRateUsd = cleanNum(col(row, 'exchange rate (usd)'))
-      const drawback = cleanNum(col(row, 'drawback'))
-
-      if (direction === 'IMPORT') {
-        if (invoiceCurrency === 'USD') {
-          if (unitRateUsd === null && unitRateFc !== null) unitRateUsd = unitRateFc
-          if (totalValueUsd === null && totalValueFc !== null) totalValueUsd = totalValueFc
-          if ((unit === 'GMS' || unit === 'GM' || unit === 'G') && unitRateUsd !== null && qtyKg && totalValueUsd !== null) {
-            unitRateUsd = Number((totalValueUsd / qtyKg).toFixed(4))
-          }
-        } else if (invoiceCurrency === 'INR') {
-          if (unitRateInr === null && unitRateFc !== null) unitRateInr = unitRateFc
-          if (totalValueInr === null && totalValueFc !== null) totalValueInr = totalValueFc
-        }
-      }
-
-      const partnerCountry = cleanStr(col(row, 'foreign country', 'origin country')).toUpperCase()
-      const region = cleanStr(col(row, 'region')).toUpperCase()
-      const billNo = cleanStr(col(row, 'bill no.', 'bill of entry no.'))
-      const exporterAddress = cleanStr(col(row, 'exporter address & state', 'exporter address'))
-      const importerAddress = cleanStr(col(row, 'importer address'))
-      const indianPort = cleanStr(col(row, 'indian port')).toUpperCase()
-      const foreignPort = cleanStr(col(row, 'foreign port')).toUpperCase()
-      const mode = cleanStr(col(row, 'mode')).toUpperCase()
-      const chaName = cleanStr(col(row, 'cha_name'))
-      const invoiceNo = cleanStr(col(row, 'invoice no.'))
-
-      const exporterCanonical = canonicalizeParty(exporterName)
-      const importerCanonical = canonicalizeParty(importerName)
-      const isBuyerWithheld = direction === 'EXPORT' ? isWithheldBuyer(importerName) : false
-      const indianParty = direction === 'EXPORT' ? exporterCanonical : importerCanonical
-      const foreignParty =
-        direction === 'EXPORT'
-          ? isBuyerWithheld
-            ? 'TO THE ORDER (WITHHELD)'
-            : importerCanonical
-          : exporterCanonical
-      const indianState = extractIndianState(direction === 'EXPORT' ? exporterAddress : importerAddress)
-
-      rows.push({
-        id: rIdx + 1,
-        sheetId,
-        sourceRow: rIdx + 1,
-        direction,
-        chapter,
-        date: recDate,
-        month: recDate.length >= 7 ? recDate.slice(0, 7) : '',
-        year: recDate.length >= 4 ? Number(recDate.slice(0, 4)) || null : null,
-        billNo,
-        hsCode,
-        hs4: hsCode.length >= 4 ? hsCode.slice(0, 4) : hsCode,
-        productDesc,
-        materialClass,
-        exporterName,
-        exporterCanonical,
-        exporterAddress,
-        importerName,
-        importerCanonical,
-        importerAddress,
-        isBuyerWithheld,
-        indianParty,
-        foreignParty,
-        partnerCountry,
-        region,
-        indianState,
-        indianPort,
-        foreignPort,
-        mode,
-        quantity,
-        unit,
-        qtyKg,
-        invoiceCurrency,
-        unitRateFc,
-        totalValueFc,
-        unitRateUsd,
-        totalValueUsd,
-        unitRateInr,
-        totalValueInr,
-        exchangeRateUsd,
-        drawback,
-        chaName,
-        invoiceNo,
-      })
+      rows.push(canonical)
     }
 
     if (rows.length === 0) continue

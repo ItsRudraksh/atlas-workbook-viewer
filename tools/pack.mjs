@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 
 const MAGIC = Buffer.from('ATLAS002', 'ascii')
 const AAD_SNAPSHOT = Buffer.from('Atlas/snapshot/v2', 'utf8')
@@ -14,7 +14,7 @@ function deriveSnapshotKey(masterKey) {
   )
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2)
   if (args.length < 3) {
     console.error('Usage: node tools/pack.mjs <output.bin> <key_output.txt> <file1.xlsx> [file2.xlsx ...]')
@@ -23,21 +23,37 @@ function main() {
 
   const [outBin, keyFile, ...workbooks] = args
   const pyCmd = process.platform === 'win32' ? 'python' : 'python3'
-  const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'pack_workbooks.py')
+  const __dirname = path.dirname(fileURLToPath(import.meta.url))
+  const scriptPath = path.resolve(__dirname, 'pack_workbooks.py')
 
-  const proc = spawnSync(pyCmd, [scriptPath, ...workbooks], {
-    maxBuffer: 512 * 1024 * 1024,
-    encoding: 'buffer',
+  // Stream Python stdout directly through gzip so 1M+ row workbooks never hit spawnSync maxBuffer
+  const proc = spawn(pyCmd, [scriptPath, ...workbooks], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const stderrChunks = []
+  proc.stderr.on('data', (chunk) => stderrChunks.push(chunk))
+
+  const gzChunks = []
+  let rawByteCount = 0
+  const gzip = zlib.createGzip({ level: 6 })
+  proc.stdout.on('data', (chunk) => {
+    rawByteCount += chunk.length
   })
+  proc.stdout.pipe(gzip)
+  gzip.on('data', (chunk) => gzChunks.push(chunk))
 
-  if (proc.status !== 0) {
-    console.error('Workbook reader failed:', proc.stderr?.toString('utf8'))
-    process.exit(proc.status || 1)
+  const [exitCode] = await Promise.all([
+    new Promise((resolve) => proc.on('close', resolve)),
+    new Promise((resolve, reject) => {
+      gzip.on('end', resolve)
+      gzip.on('error', reject)
+    }),
+  ])
+
+  if (exitCode !== 0) {
+    console.error('Workbook reader failed:', Buffer.concat(stderrChunks).toString('utf8'))
+    process.exit(exitCode || 1)
   }
 
-  const rawJson = proc.stdout
-  const gz = zlib.gzipSync(rawJson, { level: 8 })
-
+  const gz = Buffer.concat(gzChunks)
   const masterKey = crypto.randomBytes(32)
   const snapshotKey = deriveSnapshotKey(masterKey)
   const iv = crypto.randomBytes(12)
@@ -64,11 +80,12 @@ function main() {
   const code = masterKey.toString('base64url')
   fs.writeFileSync(keyFile, code + '\n', { mode: 0o600 })
 
-  const parsed = JSON.parse(rawJson.toString('utf8'))
-  const totalRows = parsed.sheets.reduce((acc, s) => acc + s.meta.rows, 0)
   console.log(
-    `Packed ${parsed.sheets.length} sheet(s), ${totalRows.toLocaleString()} rows -> ${outBin} (${(payload.length / (1024 * 1024)).toFixed(2)} MB encrypted)`
+    `Packed ${(rawByteCount / (1024 * 1024)).toFixed(2)} MB canonical JSON -> ${outBin} (${(payload.length / (1024 * 1024)).toFixed(2)} MB encrypted)`
   )
 }
 
-main()
+main().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})
