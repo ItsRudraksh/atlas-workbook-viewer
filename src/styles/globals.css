@@ -1,0 +1,178 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+  --color-bg: var(--surface-bg);
+  --color-surface: var(--surface-card);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-elevated: var(--surface-elevated);
+
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+
+  --color-border: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+
+  --color-success: var(--status-success);
+  --color-success-soft: var(--status-success-soft);
+  --color-warning: var(--status-warning);
+  --color-warning-soft: var(--status-warning-soft);
+  --color-danger: var(--status-danger);
+  --color-danger-soft: var(--status-danger-soft);
+
+  --ease-atlas: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+:root {
+  --surface-bg: oklch(0.985 0.003 255);
+  --surface-card: oklch(1 0 0);
+  --surface-subtle: oklch(0.965 0.005 255);
+  --surface-elevated: oklch(1 0 0);
+
+  --text-primary: oklch(0.18 0.015 255);
+  --text-secondary: oklch(0.41 0.018 255);
+  --text-muted: oklch(0.55 0.015 255);
+
+  --border-subtle: oklch(0.90 0.008 255);
+  --border-strong: oklch(0.82 0.012 255);
+
+  --accent-primary: oklch(0.47 0.145 258);
+  --accent-hover: oklch(0.41 0.155 258);
+  --accent-soft: oklch(0.945 0.028 258);
+  --accent-ink: oklch(0.99 0.005 258);
+
+  --status-success: oklch(0.49 0.13 155);
+  --status-success-soft: oklch(0.94 0.032 155);
+  --status-warning: oklch(0.58 0.135 65);
+  --status-warning-soft: oklch(0.95 0.04 75);
+  --status-danger: oklch(0.52 0.17 24);
+  --status-danger-soft: oklch(0.95 0.035 24);
+
+  color-scheme: light;
+}
+
+.dark {
+  --surface-bg: oklch(0.145 0.012 258);
+  --surface-card: oklch(0.18 0.014 258);
+  --surface-subtle: oklch(0.215 0.016 258);
+  --surface-elevated: oklch(0.24 0.018 258);
+
+  --text-primary: oklch(0.945 0.008 255);
+  --text-secondary: oklch(0.755 0.014 255);
+  --text-muted: oklch(0.59 0.015 255);
+
+  --border-subtle: oklch(0.275 0.015 258);
+  --border-strong: oklch(0.36 0.018 258);
+
+  --accent-primary: oklch(0.66 0.145 255);
+  --accent-hover: oklch(0.72 0.145 255);
+  --accent-soft: oklch(0.25 0.048 255);
+  --accent-ink: oklch(0.13 0.015 258);
+
+  --status-success: oklch(0.72 0.13 155);
+  --status-success-soft: oklch(0.24 0.045 155);
+  --status-warning: oklch(0.78 0.13 72);
+  --status-warning-soft: oklch(0.25 0.045 72);
+  --status-danger: oklch(0.70 0.16 24);
+  --status-danger-soft: oklch(0.25 0.05 24);
+
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--surface-bg);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--surface-bg);
+    color: var(--text-primary);
+    overflow-x: hidden;
+  }
+
+  * {
+    border-color: var(--border-subtle);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.atlas-transition {
+  transition-property: color, background-color, border-color, opacity, transform, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.atlas-press:active {
+  transform: scale(0.985);
+}
+
+@keyframes border-beam-rotate {
+  0% {
+    offset-distance: 0%;
+  }
+  100% {
+    offset-distance: 100%;
+  }
+}
+
+.atlas-border-beam {
+  offset-path: rect(0 auto auto 0 round 16px);
+  animation: border-beam-rotate 8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atlas-border-beam {
+    animation: none;
+    opacity: 0.35;
+  }
+
+  .atlas-transition,
+  .atlas-press {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+}
+
+/* Subtle custom scrollbars for data tables and drawers */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
