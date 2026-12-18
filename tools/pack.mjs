@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { spawnSync } from 'node:child_process'
 
@@ -22,7 +23,7 @@ function main() {
 
   const [outBin, keyFile, ...workbooks] = args
   const pyCmd = process.platform === 'win32' ? 'python' : 'python3'
-  const scriptPath = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'pack_workbooks.py')
+  const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'pack_workbooks.py')
 
   const proc = spawnSync(pyCmd, [scriptPath, ...workbooks], {
     maxBuffer: 512 * 1024 * 1024,
