@@ -277,30 +277,38 @@ export function OverviewView() {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Executive KPI Cards */}
+      {/* Executive KPI Cards — Compact formatting with exact full values in tooltip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <SummaryCard
           label="Total Quantity (kg)"
-          value={fmt.formatQtyKg(stats.totalKg)}
-          detail={`API ${fmt.formatQtyKg(stats.apiKg)} · Interm. ${fmt.formatQtyKg(stats.intermediateKg)}`}
+          value={fmt.formatQtyKgCompact(stats.totalKg)}
+          exactTitle={fmt.formatQtyKg(stats.totalKg)}
+          detail={`API ${fmt.formatQtyKgCompact(stats.apiKg)} · Interm. ${fmt.formatQtyKgCompact(stats.intermediateKg)}`}
         />
         <SummaryCard
           label={`Total Value (${currencyMode})`}
           value={
+            currencyMode === 'INR'
+              ? fmt.formatInr(stats.totalInr, true)
+              : fmt.formatUsd(stats.totalUsd, true)
+          }
+          exactTitle={
             currencyMode === 'INR' ? fmt.formatInr(stats.totalInr) : fmt.formatUsd(stats.totalUsd)
           }
           detail={
-            currencyMode === 'INR' ? fmt.formatUsd(stats.totalUsd) : fmt.formatInr(stats.totalInr)
+            currencyMode === 'INR'
+              ? fmt.formatUsd(stats.totalUsd, true)
+              : fmt.formatInr(stats.totalInr, true)
           }
         />
         <SummaryCard
           label="Shipments & Bills"
           value={fmt.formatInt(stats.totalRows)}
-          detail={`${fmt.formatInt(stats.distinctBills)} distinct shipping/entry bills`}
+          detail={`${fmt.formatInt(stats.distinctBills)} distinct ${fmt.pluralize(stats.distinctBills, 'shipping/entry bill')}`}
         />
         <SummaryCard
           label="Trade Network"
-          value={`${fmt.formatInt(stats.distinctCountries)} countries`}
+          value={`${fmt.formatInt(stats.distinctCountries)} ${fmt.pluralize(stats.distinctCountries, 'country', 'countries')}`}
           detail={`${fmt.formatInt(stats.distinctIndianParties)} Indian · ${fmt.formatInt(stats.distinctForeignParties)} Foreign`}
         />
       </div>
@@ -436,13 +444,16 @@ export function OverviewView() {
                     setQuery({ q: prod.product })
                     setView('directory')
                   }}
-                  className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-border/70 bg-surface-subtle/50 px-2.5 py-1.5 text-left text-xs atlas-transition hover:border-border-strong hover:bg-surface-subtle"
+                  className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-border/70 bg-surface-subtle/50 px-2.5 py-1.5 text-left text-xs atlas-transition atlas-press hover:border-border-strong hover:bg-surface-subtle"
                 >
                   <span className="truncate font-medium text-ink" title={prod.product}>
                     {prod.product}
                   </span>
-                  <span className="shrink-0 font-mono text-[11px] text-ink-secondary tabular-nums">
-                    {fmt.formatQtyKg(prod.qtyKg)}
+                  <span
+                    className="shrink-0 font-mono text-[11px] text-ink-secondary tabular-nums"
+                    title={fmt.formatQtyKg(prod.qtyKg)}
+                  >
+                    {fmt.formatQtyKgCompact(prod.qtyKg)}
                   </span>
                 </button>
               ))}
@@ -468,9 +479,9 @@ function DeltaBadge({ label, pct }: { label: string; pct: number }) {
       title={`Period-over-Period ${label} change`}
     >
       {positive ? (
-        <TrendingUp className="h-3 w-3" />
+        <TrendingUp className="h-3 w-3 shrink-0" />
       ) : (
-        <TrendingDown className="h-3 w-3" />
+        <TrendingDown className="h-3 w-3 shrink-0" />
       )}
       {label} {formatted}
     </Badge>
@@ -480,16 +491,21 @@ function DeltaBadge({ label, pct }: { label: string; pct: number }) {
 function SummaryCard({
   label,
   value,
+  exactTitle,
   detail,
 }: {
   label: string
   value: string
+  exactTitle?: string
   detail: string
 }) {
   return (
-    <Card className="p-4">
-      <div className="text-xs font-medium text-ink-muted">{label}</div>
-      <div className="mt-1 truncate text-lg font-semibold tracking-tight text-ink tabular-nums sm:text-xl">
+    <Card className="min-w-0 p-4">
+      <div className="truncate text-xs font-medium text-ink-muted">{label}</div>
+      <div
+        title={exactTitle ?? value}
+        className="mt-1 text-base font-semibold tracking-tight text-ink tabular-nums sm:text-lg"
+      >
         {value}
       </div>
       <div className="mt-1 truncate text-[11px] text-ink-secondary tabular-nums">{detail}</div>

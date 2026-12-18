@@ -26,7 +26,7 @@ const CLASSIFICATION_META: Record<
   raw_export: {
     label: 'Raw Export',
     variant: 'secondary',
-    className: 'bg-accent-soft text-accent',
+    className: 'bg-brand-soft text-brand-text',
   },
   raw_import: {
     label: 'Raw Import',
@@ -171,7 +171,7 @@ export function UploadDrawer({
               className={cn(
                 'flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-5 py-8 text-center atlas-transition',
                 dragging
-                  ? 'border-accent bg-accent-soft/40'
+                  ? 'border-brand bg-brand-soft/40'
                   : 'border-border bg-surface-subtle/40 hover:border-border-strong hover:bg-surface-subtle/70',
               )}
             >
@@ -185,7 +185,7 @@ export function UploadDrawer({
                   if (f) void handleFile(f)
                 }}
               />
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-surface text-accent">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-surface text-brand-text">
                 <Upload className="h-5 w-5" />
               </div>
               <p className="mt-3 text-sm font-medium text-ink">
@@ -210,7 +210,7 @@ export function UploadDrawer({
 
             {scanning && (
               <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-subtle/50 px-3 py-3 text-xs text-ink-secondary">
-                <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-brand-text" />
                 <span>Classifying workbook sheets in worker...</span>
               </div>
             )}
@@ -246,7 +246,7 @@ export function UploadDrawer({
                         className={cn(
                           'flex cursor-pointer items-start gap-3 rounded-xl border p-3 atlas-transition',
                           checked
-                            ? 'border-accent/50 bg-accent-soft/25'
+                            ? 'border-brand/50 bg-brand-soft/30'
                             : 'border-border bg-surface hover:bg-surface-subtle/40',
                         )}
                       >

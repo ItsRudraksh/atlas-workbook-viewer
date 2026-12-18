@@ -1,9 +1,15 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import {
+  ArrowUpRight,
   Bookmark,
   Download,
+  FileSpreadsheet,
+  FileText,
+  Fingerprint,
+  History,
   Keyboard,
+  Loader2,
   Plus,
   RotateCcw,
   Trash2,
@@ -12,7 +18,12 @@ import { useAtlasStore } from '@/store'
 import { useRowDetail } from '@/hooks/useWorkerQuery'
 import { useFormatters } from '@/hooks/useFormatters'
 import { cn } from '@/lib/format'
-import type { CanonicalTradeRow, FilterCondition } from '@/types/atlas'
+import type {
+  AuditTrailEntry,
+  CanonicalTradeRow,
+  ExecutiveReportFormat,
+  FilterCondition,
+} from '@/types/atlas'
 import {
   Sheet,
   SheetContent,
@@ -110,6 +121,7 @@ export function DrawerHost() {
       <LibraryDrawer open={drawer === 'library'} onOpenChange={close} />
       <UploadDrawer open={drawer === 'upload'} onOpenChange={close} />
       <ExportDrawer open={drawer === 'export'} onOpenChange={close} />
+      <AuditTrailDrawer open={drawer === 'audit'} onOpenChange={close} />
       <ViewsDrawer open={drawer === 'views'} onOpenChange={close} />
       <HelpDrawer open={drawer === 'help'} onOpenChange={close} />
     </>
@@ -453,7 +465,7 @@ function RowDetailDrawer({
                 variant="secondary"
                 className={
                   row.direction === 'EXPORT'
-                    ? 'bg-accent-soft text-accent'
+                    ? 'bg-brand-soft text-brand-text'
                     : 'bg-success-soft text-success'
                 }
               >
@@ -586,10 +598,39 @@ function ExportDrawer({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const query = useAtlasStore((s) => s.query)
   const exporting = useAtlasStore((s) => s.exporting)
   const exportCsv = useAtlasStore((s) => s.exportCsv)
   const exportDirectoryCsv = useAtlasStore((s) => s.exportDirectoryCsv)
   const exportPivotCsv = useAtlasStore((s) => s.exportPivotCsv)
+  const generateExecutiveReport = useAtlasStore((s) => s.generateExecutiveReport)
+
+  const defaultTitle = React.useMemo(() => {
+    if (query.q.trim()) return `Atlas Brief — ${query.q.trim()}`
+    if (query.countryFilter) return `Atlas Brief — ${query.countryFilter}`
+    return 'Atlas Trade Intelligence Brief'
+  }, [query.q, query.countryFilter])
+
+  const [reportTitle, setReportTitle] = React.useState('')
+  const [generatingFormat, setGeneratingFormat] = React.useState<ExecutiveReportFormat | null>(null)
+
+  const handleExecutiveReport = async (format: ExecutiveReportFormat, formatLabel: string) => {
+    setGeneratingFormat(format)
+    try {
+      const titleToUse = reportTitle.trim() || defaultTitle
+      const entry = await generateExecutiveReport(format, titleToUse)
+      const shortHash = entry?.queryHash ? entry.queryHash.slice(0, 8) : ''
+      toast.success(
+        shortHash
+          ? `Generated ${formatLabel} · Audit #${shortHash}`
+          : `Generated ${formatLabel}`,
+      )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Failed to generate ${formatLabel}`)
+    } finally {
+      setGeneratingFormat(null)
+    }
+  }
 
   const runExport = async (label: string, fn: () => Promise<void>) => {
     try {
@@ -600,40 +641,169 @@ function ExportDrawer({
     }
   }
 
+  const busy = exporting || generatingFormat !== null
+
   return (
     <SheetShell
       open={open}
       onOpenChange={onOpenChange}
-      title="Export Data"
-      description="Download RFC-4180 CSV snapshots directly from the local worker."
+      title="Executive Report Studio"
+      description="Generate board-ready Word, PDF, and styled Excel briefs or raw RFC-4180 CSV snapshots locally."
+      widthClassName="sm:max-w-xl"
     >
-      <div className="space-y-3">
-        <ExportActionCard
-          title="Filtered Shipments CSV"
-          description="Exports all canonical trade rows matching your current search and filter scope."
-          disabled={exporting}
-          onClick={() => void runExport('filtered shipments CSV', () => exportCsv('filtered'))}
-        />
-        <ExportActionCard
-          title="Current Directory Summary CSV"
-          description="Exports the grouped Directory breakdown with quantities, values, and top products."
-          disabled={exporting}
-          onClick={() => void runExport('directory summary CSV', () => exportDirectoryCsv())}
-        />
-        <ExportActionCard
-          title="Current Pivot Table CSV"
-          description="Exports the active Pivot Builder aggregation with rate ranges."
-          disabled={exporting}
-          onClick={() => void runExport('pivot table CSV', () => exportPivotCsv())}
-        />
-        <ExportActionCard
-          title="Full Active Dataset CSV"
-          description="Exports every row across all enabled sheets in the Dataset Library."
-          disabled={exporting}
-          onClick={() => void runExport('full dataset CSV', () => exportCsv('all'))}
-        />
+      <div className="space-y-5">
+        {/* Optional Report Title */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="atlas-report-title"
+            className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted"
+          >
+            Report Title (Optional)
+          </label>
+          <Input
+            id="atlas-report-title"
+            value={reportTitle}
+            onChange={(e) => setReportTitle(e.target.value)}
+            placeholder={defaultTitle}
+            className="h-9 text-xs"
+            disabled={busy}
+          />
+          <p className="text-[11px] text-ink-muted">
+            Every executive export is automatically stamped with a SHA-256 query fingerprint and
+            recorded in the Audit Trail.
+          </p>
+        </div>
+
+        {/* 1-Click Executive Reports */}
+        <div className="space-y-2.5">
+          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+            1-Click Executive Briefs
+          </h4>
+
+          <ReportStudioCard
+            icon={<FileText className="h-4 w-4 shrink-0 text-brand-text" />}
+            badge=".DOCX"
+            title="Word Executive Memo"
+            description="Sarv Biolabs formatted memo with KPI summary, top countries, parties, leading molecules, and SHA-256 audit hash."
+            loading={generatingFormat === 'docx'}
+            disabled={busy}
+            onClick={() => void handleExecutiveReport('docx', 'Word Executive Memo (.docx)')}
+          />
+
+          <ReportStudioCard
+            icon={<FileText className="h-4 w-4 shrink-0 text-brand-text" />}
+            badge=".PDF"
+            title="Vector PDF Brief"
+            description="Print-ready A4 multi-page trade intelligence brief with crisp vector tables, margins, and audit footers."
+            loading={generatingFormat === 'pdf'}
+            disabled={busy}
+            onClick={() => void handleExecutiveReport('pdf', 'Vector PDF Brief (.pdf)')}
+          />
+
+          <ReportStudioCard
+            icon={<FileSpreadsheet className="h-4 w-4 shrink-0 text-brand-text" />}
+            badge=".XLSX"
+            title="Styled Multi-Sheet Excel"
+            description="4 formatted tabs (Executive Summary, Country Summary, Product Breakdown, Filtered Shipments) with formula-injection protection."
+            loading={generatingFormat === 'xlsx'}
+            disabled={busy}
+            onClick={() => void handleExecutiveReport('xlsx', 'Styled Multi-Sheet Excel (.xlsx)')}
+          />
+        </div>
+
+        <Separator />
+
+        {/* Fast Raw CSV Snapshots */}
+        <div className="space-y-2.5">
+          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+            Raw CSV Snapshots
+          </h4>
+          <ExportActionCard
+            title="Filtered Rows CSV"
+            description="Exports all canonical trade rows matching your current search and filter scope."
+            disabled={busy}
+            onClick={() => void runExport('filtered shipments CSV', () => exportCsv('filtered'))}
+          />
+          <ExportActionCard
+            title="Current Directory CSV"
+            description="Exports the grouped Directory breakdown with quantities, values, and top products."
+            disabled={busy}
+            onClick={() => void runExport('directory summary CSV', () => exportDirectoryCsv())}
+          />
+          <ExportActionCard
+            title="Pivot Table CSV"
+            description="Exports the active Pivot Builder aggregation with rate ranges."
+            disabled={busy}
+            onClick={() => void runExport('pivot table CSV', () => exportPivotCsv())}
+          />
+          <ExportActionCard
+            title="Full Active Dataset CSV"
+            description="Exports every row across all enabled sheets in the Dataset Library."
+            disabled={busy}
+            onClick={() => void runExport('full dataset CSV', () => exportCsv('all'))}
+          />
+        </div>
       </div>
     </SheetShell>
+  )
+}
+
+function ReportStudioCard({
+  icon,
+  badge,
+  title,
+  description,
+  loading,
+  disabled,
+  onClick,
+}: {
+  icon: React.ReactNode
+  badge: string
+  title: string
+  description: string
+  loading: boolean
+  disabled: boolean
+  onClick: () => void
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-xl border border-brand/25 bg-brand-soft/30 p-3.5 atlas-transition hover:border-brand/45 hover:bg-brand-soft/45">
+      <div className="flex min-w-0 items-start gap-3">
+        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-brand/20 bg-surface">
+          {icon}
+        </div>
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-semibold text-ink">{title}</span>
+            <Badge
+              variant="secondary"
+              className="bg-brand-soft px-1.5 text-[10px] font-semibold text-brand-text"
+            >
+              {badge}
+            </Badge>
+          </div>
+          <p className="text-[11px] leading-relaxed text-ink-secondary">{description}</p>
+        </div>
+      </div>
+      <Button
+        variant="default"
+        size="xs"
+        disabled={disabled}
+        onClick={onClick}
+        className="shrink-0 bg-brand text-brand-foreground hover:bg-brand-hover atlas-press"
+      >
+        {loading ? (
+          <>
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Building
+          </>
+        ) : (
+          <>
+            <Download className="h-3.5 w-3.5" />
+            Generate
+          </>
+        )}
+      </Button>
+    </div>
   )
 }
 
@@ -649,16 +819,225 @@ function ExportActionCard({
   onClick: () => void
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-xl border border-border bg-surface p-3.5">
+    <div className="flex items-start justify-between gap-3 rounded-xl border border-border bg-surface p-3">
       <div className="space-y-0.5">
         <div className="text-xs font-semibold text-ink">{title}</div>
         <p className="text-[11px] text-ink-muted">{description}</p>
       </div>
-      <Button variant="outline" size="xs" disabled={disabled} onClick={onClick} className="shrink-0">
+      <Button
+        variant="outline"
+        size="xs"
+        disabled={disabled}
+        onClick={onClick}
+        className="shrink-0 atlas-press"
+      >
         <Download className="h-3.5 w-3.5" />
         CSV
       </Button>
     </div>
+  )
+}
+
+const AUDIT_ACTION_META: Record<
+  AuditTrailEntry['action'],
+  { label: string; className: string }
+> = {
+  report_docx: { label: 'DOCX', className: 'bg-brand-soft text-brand-text' },
+  report_pdf: { label: 'PDF', className: 'bg-brand-soft text-brand-text' },
+  report_xlsx: { label: 'XLSX', className: 'bg-brand-soft text-brand-text' },
+  export_csv: { label: 'CSV', className: 'bg-surface-subtle text-ink-secondary' },
+  reconcile: { label: 'RECONCILE', className: 'bg-success-soft text-success' },
+  upload: { label: 'UPLOAD', className: 'bg-warning-soft text-warning' },
+  query: { label: 'QUERY', className: 'bg-surface-subtle text-ink-muted' },
+}
+
+function formatAuditTimestamp(iso: string): string {
+  try {
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return iso
+    return new Intl.DateTimeFormat('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(d)
+  } catch {
+    return iso
+  }
+}
+
+function AuditTrailDrawer({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const auditTrail = useAtlasStore((s) => s.auditTrail)
+  const clearAuditTrail = useAtlasStore((s) => s.clearAuditTrail)
+  const restoreFromAudit = useAtlasStore((s) => s.restoreFromAudit)
+  const fmt = useFormatters()
+  const [clearing, setClearing] = React.useState(false)
+
+  const entries = React.useMemo(() => {
+    const list = auditTrail ?? []
+    return [...list].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+  }, [auditTrail])
+
+  const handleClear = async () => {
+    if (entries.length === 0 || clearing) return
+    setClearing(true)
+    try {
+      await clearAuditTrail()
+      toast.success('Cleared audit trail history')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to clear audit trail')
+    } finally {
+      setClearing(false)
+    }
+  }
+
+  const handleInspect = (entry: AuditTrailEntry) => {
+    restoreFromAudit(entry.id)
+    onOpenChange(false)
+    toast.success(`Restored query scope for "${entry.label}"`)
+  }
+
+  return (
+    <SheetShell
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Click-Through Audit Trail"
+      description="Cryptographic SHA-256 lineage for every report, CSV export, upload, and reconciliation."
+      widthClassName="sm:max-w-xl"
+      footer={
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="text-[11px] text-ink-muted tabular-nums">
+            {fmt.formatInt(entries.length)} {fmt.pluralize(entries.length, 'entry', 'entries')}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={entries.length === 0 || clearing}
+            onClick={() => void handleClear()}
+            className="text-ink-muted hover:text-danger"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear Trail
+          </Button>
+        </div>
+      }
+    >
+      {entries.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface-subtle/40 px-5 py-10 text-center">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface text-brand-text">
+            <History className="h-5 w-5" />
+          </div>
+          <h3 className="mt-3 text-sm font-semibold text-ink">No audit entries recorded yet</h3>
+          <p className="mt-1 max-w-sm text-xs leading-relaxed text-ink-muted">
+            Every executive report (DOCX, PDF, XLSX), CSV export, workbook upload, and billing
+            reconciliation is automatically logged here with a verifiable SHA-256 query fingerprint.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {entries.map((entry) => {
+            const meta = AUDIT_ACTION_META[entry.action] ?? AUDIT_ACTION_META.query
+            const shortHash = entry.queryHash ? entry.queryHash.slice(0, 10) : '—'
+            return (
+              <div
+                key={entry.id}
+                className="space-y-2.5 rounded-xl border border-border bg-surface p-3.5 atlas-transition hover:border-border-strong"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge
+                        variant="secondary"
+                        className={cn('px-1.5 text-[10px] font-semibold', meta.className)}
+                      >
+                        {meta.label}
+                      </Badge>
+                      <span className="truncate text-xs font-semibold text-ink">
+                        {entry.label}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+                      <span className="tabular-nums">{formatAuditTimestamp(entry.timestamp)}</span>
+                      <span
+                        title={`SHA-256 query fingerprint: ${entry.queryHash}`}
+                        className="inline-flex items-center gap-1 rounded border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary"
+                      >
+                        <Fingerprint className="h-3 w-3 shrink-0 text-brand-text" />
+                        {shortHash}
+                      </span>
+                    </div>
+                  </div>
+
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => handleInspect(entry)}
+                    className="shrink-0 border-brand/30 text-brand-text hover:bg-brand-soft/60 atlas-press"
+                  >
+                    <span>Inspect Backing Rows</span>
+                    <ArrowUpRight className="h-3 w-3 shrink-0" />
+                  </Button>
+                </div>
+
+                {/* Metrics & Sheet Lineage */}
+                <div className="grid grid-cols-3 gap-2 rounded-lg border border-border/70 bg-surface-subtle/50 px-2.5 py-2 text-[11px] tabular-nums">
+                  <div>
+                    <div className="text-[10px] text-ink-muted">Matched</div>
+                    <div className="font-semibold text-ink">
+                      {fmt.formatInt(entry.matchedRows)}{' '}
+                      {fmt.pluralize(entry.matchedRows, 'row')}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-ink-muted">Total Qty</div>
+                    <div
+                      className="font-semibold text-ink"
+                      title={fmt.formatQtyKg(entry.totalKg)}
+                    >
+                      {fmt.formatQtyKgCompact(entry.totalKg)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-ink-muted">Total INR</div>
+                    <div
+                      className="font-semibold text-ink"
+                      title={fmt.formatInr(entry.totalInr)}
+                    >
+                      {fmt.formatInr(entry.totalInr, true)}
+                    </div>
+                  </div>
+                </div>
+
+                {entry.activeSheetNames.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 text-[10px] text-ink-muted">
+                    <span>Sheets:</span>
+                    {entry.activeSheetNames.slice(0, 3).map((name) => (
+                      <Badge
+                        key={name}
+                        variant="outline"
+                        className="max-w-[180px] truncate px-1.5 text-[10px]"
+                      >
+                        {name}
+                      </Badge>
+                    ))}
+                    {entry.activeSheetNames.length > 3 && (
+                      <span>+{entry.activeSheetNames.length - 3} more</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </SheetShell>
   )
 }
 

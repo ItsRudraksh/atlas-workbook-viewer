@@ -55,7 +55,7 @@ export function UnlockGate() {
         <BorderBeam
           size={140}
           duration={8}
-          colorFrom="var(--accent-primary)"
+          colorFrom="var(--brand)"
           colorTo="var(--status-success)"
           borderWidth={1.5}
         />
@@ -145,7 +145,7 @@ export function UnlockGate() {
           </form>
 
           <div className="mt-6 flex items-start gap-2.5 rounded-lg border border-border/80 bg-surface-subtle/60 px-3 py-2.5 text-[11px] leading-4 text-ink-muted">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand-text" />
             <p>
               Zero-knowledge local decryption. Trade snapshots and uploaded workbooks are decrypted
               inside an isolated browser worker and never leave your device.

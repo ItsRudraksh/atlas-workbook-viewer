@@ -145,12 +145,12 @@ export function DirectoryView() {
     MATERIAL_OPTIONS.find((m) => m.value === query.materialClass)?.label ?? query.materialClass
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3.5 sm:gap-4">
       {/* Mode switcher + Search & Controls Bar */}
-      <div className="rounded-xl border border-border bg-surface p-3 sm:p-4">
-        <div className="flex flex-col gap-3">
+      <div className="rounded-xl border border-border bg-surface p-2.5 sm:p-4">
+        <div className="flex flex-col gap-2.5">
           {/* Top row: Directory Mode + Search Input */}
-          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
             <Tabs
               value={directoryMode}
               onValueChange={(v) => setDirectoryMode(v as DirectoryMode)}
@@ -158,15 +158,15 @@ export function DirectoryView() {
             >
               <TabsList className="w-full sm:w-auto">
                 <TabsTrigger value="trade" className="gap-1.5 text-xs">
-                  <Globe2 className="h-3.5 w-3.5" />
+                  <Globe2 className="h-3.5 w-3.5 shrink-0" />
                   <span>Trade</span>
                 </TabsTrigger>
                 <TabsTrigger value="companies" className="gap-1.5 text-xs">
-                  <Building2 className="h-3.5 w-3.5" />
+                  <Building2 className="h-3.5 w-3.5 shrink-0" />
                   <span>Companies</span>
                 </TabsTrigger>
                 <TabsTrigger value="states" className="gap-1.5 text-xs">
-                  <MapPin className="h-3.5 w-3.5" />
+                  <MapPin className="h-3.5 w-3.5 shrink-0" />
                   <span>States</span>
                 </TabsTrigger>
               </TabsList>
@@ -175,12 +175,12 @@ export function DirectoryView() {
             {/* Smart Search Bar */}
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <div className="relative flex min-w-0 flex-1 items-center">
-                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted" />
+                <Search className="pointer-events-none absolute left-3 h-4 w-4 shrink-0 text-ink-muted" />
                 <Input
                   type="search"
                   value={query.q}
                   onChange={(e) => setQuery({ q: e.target.value })}
-                  placeholder="Search molecule, product, company, HS code, country, bill..."
+                  placeholder="Search molecule, party, HS, country..."
                   aria-label="Search trade records"
                   className="h-9 pl-9 pr-8 text-sm"
                 />
@@ -193,7 +193,7 @@ export function DirectoryView() {
                     aria-label="Clear search"
                     className="absolute right-1.5 text-ink-muted hover:text-ink"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-3.5 w-3.5 shrink-0" />
                   </Button>
                 )}
               </div>
@@ -204,7 +204,7 @@ export function DirectoryView() {
                   if (val) setQuery({ searchMode: val as SearchMode })
                 }}
               >
-                <SelectTrigger className="h-9 w-28 shrink-0 text-xs" aria-label="Search mode">
+                <SelectTrigger className="h-9 w-24 shrink-0 text-xs sm:w-28" aria-label="Search mode">
                   <SelectValue>{searchModeLabel}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -227,7 +227,7 @@ export function DirectoryView() {
                   type="button"
                   onClick={() => setQuery({ direction: opt.value })}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium atlas-transition cursor-pointer',
+                    'rounded-md px-2.5 py-1 text-xs font-medium atlas-transition atlas-press cursor-pointer',
                     query.direction === opt.value
                       ? 'bg-surface text-ink shadow-xs'
                       : 'text-ink-muted hover:text-ink',
@@ -245,7 +245,7 @@ export function DirectoryView() {
                   type="button"
                   onClick={() => setQuery({ chapter: opt.value })}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-xs font-medium atlas-transition cursor-pointer',
+                    'rounded-md px-2.5 py-1 text-xs font-medium atlas-transition atlas-press cursor-pointer',
                     query.chapter === opt.value
                       ? 'bg-surface text-ink shadow-xs'
                       : 'text-ink-muted hover:text-ink',
@@ -262,7 +262,7 @@ export function DirectoryView() {
                 if (val) setQuery({ materialClass: val as 'ALL' | MaterialClass })
               }}
             >
-              <SelectTrigger size="sm" className="w-36 text-xs" aria-label="Material class filter">
+              <SelectTrigger size="sm" className="w-32 text-xs sm:w-36" aria-label="Material class filter">
                 <SelectValue>{materialLabel}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -275,22 +275,27 @@ export function DirectoryView() {
             </Select>
 
             <div className="ml-auto flex items-center gap-1.5">
-              <Button variant="outline" size="sm" onClick={() => setDrawer('filters')}>
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                Filters
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setDrawer('filters')}
+                className="atlas-press"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                <span>Filters</span>
                 {query.filters.length > 0 && (
                   <Badge
                     variant="secondary"
-                    className="ml-0.5 bg-accent-soft px-1 text-[10px] text-accent"
+                    className="ml-0.5 bg-brand-soft px-1 text-[10px] font-semibold text-brand-text tabular-nums"
                   >
                     {query.filters.length}
                   </Badge>
                 )}
               </Button>
               {hasQuickFilters && (
-                <Button variant="ghost" size="sm" onClick={resetQuery}>
-                  <X className="h-3.5 w-3.5" />
-                  Clear
+                <Button variant="ghost" size="sm" onClick={resetQuery} className="atlas-press">
+                  <X className="h-3.5 w-3.5 shrink-0" />
+                  <span>Clear</span>
                 </Button>
               )}
             </div>
@@ -298,14 +303,15 @@ export function DirectoryView() {
         </div>
       </div>
 
-      {/* KPI Strip — Quantity in kg FIRST */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+      {/* KPI Strip — Quantity in kg FIRST, compact formatting with exact tooltips, zero truncation */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
         <KpiTile
           label="Total Quantity"
-          value={activeStats ? fmt.formatQtyKg(activeStats.totalKg) : '—'}
+          value={activeStats ? fmt.formatQtyKgCompact(activeStats.totalKg) : '—'}
+          exactTitle={activeStats ? fmt.formatQtyKg(activeStats.totalKg) : undefined}
           sub={
             activeStats && activeStats.apiKg > 0
-              ? `API ${fmt.formatQtyKg(activeStats.apiKg)}`
+              ? `API ${fmt.formatQtyKgCompact(activeStats.apiKg)}`
               : undefined
           }
           highlight
@@ -316,15 +322,22 @@ export function DirectoryView() {
           value={
             activeStats
               ? currencyMode === 'USD'
+                ? fmt.formatUsd(activeStats.totalUsd, true)
+                : fmt.formatInr(activeStats.totalInr, true)
+              : '—'
+          }
+          exactTitle={
+            activeStats
+              ? currencyMode === 'USD'
                 ? fmt.formatUsd(activeStats.totalUsd)
                 : fmt.formatInr(activeStats.totalInr)
-              : '—'
+              : undefined
           }
           sub={
             activeStats
               ? currencyMode === 'USD'
-                ? fmt.formatInr(activeStats.totalInr)
-                : fmt.formatUsd(activeStats.totalUsd)
+                ? fmt.formatInr(activeStats.totalInr, true)
+                : fmt.formatUsd(activeStats.totalUsd, true)
               : undefined
           }
           loading={loading && !activeStats}
@@ -372,9 +385,9 @@ export function DirectoryView() {
                 setQuery({ countryFilter: null, buyerFilter: null, supplierFilter: null })
               }
               className={cn(
-                'rounded px-1.5 py-0.5 font-medium atlas-transition cursor-pointer',
+                'rounded px-1.5 py-0.5 font-medium atlas-transition atlas-press cursor-pointer',
                 !query.countryFilter
-                  ? 'bg-accent-soft text-accent'
+                  ? 'bg-brand-soft text-brand-text'
                   : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink',
               )}
             >
@@ -382,14 +395,14 @@ export function DirectoryView() {
             </button>
             {query.countryFilter && (
               <>
-                <ChevronRight className="h-3.5 w-3.5 text-ink-muted" />
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                 <button
                   type="button"
                   onClick={() => setQuery({ buyerFilter: null, supplierFilter: null })}
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 font-medium atlas-transition cursor-pointer',
+                    'inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 font-medium atlas-transition atlas-press cursor-pointer',
                     !query.buyerFilter
-                      ? 'bg-accent-soft text-accent'
+                      ? 'bg-brand-soft text-brand-text'
                       : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink',
                   )}
                 >
@@ -400,14 +413,14 @@ export function DirectoryView() {
             )}
             {query.buyerFilter && (
               <>
-                <ChevronRight className="h-3.5 w-3.5 text-ink-muted" />
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                 <button
                   type="button"
                   onClick={() => setQuery({ supplierFilter: null })}
                   className={cn(
-                    'rounded px-1.5 py-0.5 font-medium atlas-transition cursor-pointer',
+                    'rounded px-1.5 py-0.5 font-medium atlas-transition atlas-press cursor-pointer',
                     !query.supplierFilter
-                      ? 'bg-accent-soft text-accent'
+                      ? 'bg-brand-soft text-brand-text'
                       : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink',
                   )}
                 >
@@ -417,8 +430,8 @@ export function DirectoryView() {
             )}
             {query.supplierFilter && (
               <>
-                <ChevronRight className="h-3.5 w-3.5 text-ink-muted" />
-                <span className="rounded bg-accent-soft px-1.5 py-0.5 font-medium text-accent">
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                <span className="rounded bg-brand-soft px-1.5 py-0.5 font-medium text-brand-text">
                   {query.supplierFilter}
                 </span>
               </>
@@ -428,12 +441,14 @@ export function DirectoryView() {
           <div className="flex items-center gap-2 text-ink-muted">
             {dirQuery.data?.stats.approximateMatch && (
               <Badge variant="secondary" className="bg-warning-soft text-warning">
-                <Sparkles className="h-3 w-3" />
+                <Sparkles className="h-3 w-3 shrink-0" />
                 Fuzzy / Approx match
               </Badge>
             )}
             <span className="tabular-nums">
-              {dirQuery.data ? `${fmt.formatInt(dirQuery.data.totalGroups)} groups` : ''}
+              {dirQuery.data
+                ? `${fmt.formatInt(dirQuery.data.totalGroups)} ${fmt.pluralize(dirQuery.data.totalGroups, 'group')}`
+                : ''}
             </span>
           </div>
         </div>
@@ -470,12 +485,14 @@ export function DirectoryView() {
 function KpiTile({
   label,
   value,
+  exactTitle,
   sub,
   highlight = false,
   loading = false,
 }: {
   label: string
   value: string
+  exactTitle?: string
   sub?: string
   highlight?: boolean
   loading?: boolean
@@ -483,15 +500,18 @@ function KpiTile({
   return (
     <div
       className={cn(
-        'rounded-xl border bg-surface px-3 py-2.5',
-        highlight ? 'border-accent/35 bg-accent-soft/25' : 'border-border',
+        'min-w-0 rounded-xl border bg-surface px-3 py-2.5',
+        highlight ? 'border-brand/35 bg-brand-soft/30' : 'border-border',
       )}
     >
-      <div className="text-[11px] font-medium text-ink-muted">{label}</div>
+      <div className="truncate text-[11px] font-medium text-ink-muted">{label}</div>
       {loading ? (
         <Skeleton className="mt-1.5 h-5 w-20" />
       ) : (
-        <div className="mt-0.5 truncate text-base font-semibold tracking-tight text-ink tabular-nums">
+        <div
+          title={exactTitle ?? value}
+          className="mt-0.5 text-base font-semibold tracking-tight text-ink tabular-nums sm:text-lg"
+        >
           {value}
         </div>
       )}
@@ -543,9 +563,15 @@ function TradeGroupsList({
     <div className="space-y-2.5">
       {groups.map((group) => {
         const primaryValue =
-          currencyMode === 'USD' ? fmt.formatUsd(group.totalUsd) : fmt.formatInr(group.totalInr)
+          currencyMode === 'USD'
+            ? fmt.formatUsd(group.totalUsd, true)
+            : fmt.formatInr(group.totalInr, true)
         const secondaryValue =
-          currencyMode === 'USD' ? fmt.formatInr(group.totalInr) : fmt.formatUsd(group.totalUsd)
+          currencyMode === 'USD'
+            ? fmt.formatInr(group.totalInr, true)
+            : fmt.formatUsd(group.totalUsd, true)
+        const exactPrimaryTitle =
+          currencyMode === 'USD' ? fmt.formatUsd(group.totalUsd) : fmt.formatInr(group.totalInr)
 
         const rateText = formatRateRange(group, currencyMode, fmt)
 
@@ -561,13 +587,13 @@ function TradeGroupsList({
                 onDrill(group)
               }
             }}
-            className="group cursor-pointer rounded-xl border border-border bg-surface p-3.5 atlas-transition hover:border-border-strong hover:bg-surface-subtle/35 sm:p-4"
+            className="group cursor-pointer rounded-xl border border-border bg-surface p-3 atlas-transition hover:border-border-strong hover:bg-surface-subtle/35 sm:p-4"
           >
             <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
               <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   {level === 'country' && <CountryFlag country={group.label} />}
-                  <h3 className="truncate text-sm font-semibold text-ink atlas-transition group-hover:text-accent">
+                  <h3 className="truncate text-sm font-semibold text-ink atlas-transition group-hover:text-brand-text">
                     {group.label}
                   </h3>
                   {group.isWithheld && (
@@ -576,15 +602,17 @@ function TradeGroupsList({
                     </Badge>
                   )}
                   <Badge variant="secondary" className="tabular-nums">
-                    {fmt.formatInt(group.rows)} shipments
+                    {fmt.formatInt(group.rows)} {fmt.pluralize(group.rows, 'shipment')}
                   </Badge>
                   <Badge variant="outline" className="tabular-nums">
-                    {fmt.formatInt(group.distinctBills)} bills
+                    {fmt.formatInt(group.distinctBills)} {fmt.pluralize(group.distinctBills, 'bill')}
                   </Badge>
                   {group.counterpartyCount > 0 && (
                     <span className="text-[11px] text-ink-muted tabular-nums">
                       {fmt.formatInt(group.counterpartyCount)}{' '}
-                      {level === 'country' ? 'parties' : 'counterparties'}
+                      {level === 'country'
+                        ? fmt.pluralize(group.counterpartyCount, 'party', 'parties')
+                        : fmt.pluralize(group.counterpartyCount, 'counterparty', 'counterparties')}
                     </span>
                   )}
                 </div>
@@ -598,11 +626,11 @@ function TradeGroupsList({
                         title={`${prod.product} (HS ${prod.hsCode || '—'}) • ${fmt.formatQtyKg(prod.qtyKg)}`}
                         className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border/80 bg-surface-subtle px-2 py-0.5 text-[11px] text-ink-secondary"
                       >
-                        <span className="max-w-[220px] truncate font-medium text-ink sm:max-w-[280px]">
+                        <span className="max-w-[200px] truncate font-medium text-ink sm:max-w-[280px]">
                           {prod.product}
                         </span>
                         <span className="shrink-0 text-ink-muted tabular-nums">
-                          {fmt.formatQtyKg(prod.qtyKg)}
+                          {fmt.formatQtyKgCompact(prod.qtyKg)}
                         </span>
                       </span>
                     ))}
@@ -629,7 +657,8 @@ function TradeGroupsList({
                       Rate: <strong className="font-medium text-ink-secondary">{rateText}</strong>
                       {group.rateSummary && group.rateSummary.outlierRows > 0 && (
                         <span className="ml-1 text-ink-muted">
-                          ({group.rateSummary.outlierRows} outliers trimmed)
+                          ({group.rateSummary.outlierRows}{' '}
+                          {fmt.pluralize(group.rateSummary.outlierRows, 'outlier')} trimmed)
                         </span>
                       )}
                     </span>
@@ -638,11 +667,17 @@ function TradeGroupsList({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-2.5 lg:shrink-0 lg:flex-col lg:items-end lg:border-t-0 lg:pt-0">
-                <div className="flex items-baseline gap-4 lg:flex-col lg:items-end lg:gap-0.5">
-                  <div className="text-sm font-semibold text-ink tabular-nums">
-                    {fmt.formatQtyKg(group.totalKg)}
+                <div className="flex items-baseline gap-3 lg:flex-col lg:items-end lg:gap-0.5">
+                  <div
+                    title={fmt.formatQtyKg(group.totalKg)}
+                    className="text-sm font-semibold text-ink tabular-nums"
+                  >
+                    {fmt.formatQtyKgCompact(group.totalKg)}
                   </div>
-                  <div className="text-xs font-medium text-ink-secondary tabular-nums">
+                  <div
+                    title={exactPrimaryTitle}
+                    className="text-xs font-medium text-ink-secondary tabular-nums"
+                  >
                     {primaryValue}
                     <span className="ml-1.5 text-[11px] font-normal text-ink-muted">
                       ({secondaryValue})
@@ -656,13 +691,14 @@ function TradeGroupsList({
                     size="xs"
                     onClick={(e) => onOpenExplorer(group, e)}
                     title="Open matching shipments in Explorer"
+                    className="atlas-press"
                   >
-                    <ExternalLink className="h-3 w-3" />
+                    <ExternalLink className="h-3 w-3 shrink-0" />
                     Explorer
                   </Button>
-                  <span className="inline-flex items-center gap-0.5 text-xs font-medium text-accent">
+                  <span className="inline-flex items-center gap-0.5 text-xs font-medium text-brand-text">
                     {level === 'supplier' ? 'Inspect' : 'Drill'}
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                   </span>
                 </div>
               </div>
@@ -713,9 +749,15 @@ function NetworkEntitiesList({
     <div className="space-y-2.5">
       {entities.map((entity) => {
         const primaryValue =
-          currencyMode === 'USD' ? fmt.formatUsd(entity.totalUsd) : fmt.formatInr(entity.totalInr)
+          currencyMode === 'USD'
+            ? fmt.formatUsd(entity.totalUsd, true)
+            : fmt.formatInr(entity.totalInr, true)
         const secondaryValue =
-          currencyMode === 'USD' ? fmt.formatInr(entity.totalInr) : fmt.formatUsd(entity.totalUsd)
+          currencyMode === 'USD'
+            ? fmt.formatInr(entity.totalInr, true)
+            : fmt.formatUsd(entity.totalUsd, true)
+        const exactPrimaryTitle =
+          currencyMode === 'USD' ? fmt.formatUsd(entity.totalUsd) : fmt.formatInr(entity.totalInr)
 
         return (
           <div
@@ -729,19 +771,19 @@ function NetworkEntitiesList({
                 onSelectEntity(entity)
               }
             }}
-            className="group cursor-pointer rounded-xl border border-border bg-surface p-3.5 atlas-transition hover:border-border-strong hover:bg-surface-subtle/35 sm:p-4"
+            className="group cursor-pointer rounded-xl border border-border bg-surface p-3 atlas-transition hover:border-border-strong hover:bg-surface-subtle/35 sm:p-4"
           >
             <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
               <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="truncate text-sm font-semibold text-ink atlas-transition group-hover:text-accent">
+                  <h3 className="truncate text-sm font-semibold text-ink atlas-transition group-hover:text-brand-text">
                     {entity.label}
                   </h3>
                   <Badge
                     variant="secondary"
                     className={
                       entity.role === 'indian'
-                        ? 'bg-accent-soft text-accent'
+                        ? 'bg-brand-soft text-brand-text'
                         : entity.role === 'state'
                           ? 'bg-success-soft text-success'
                           : ''
@@ -754,7 +796,7 @@ function NetworkEntitiesList({
                         : 'Indian State'}
                   </Badge>
                   <Badge variant="outline" className="tabular-nums">
-                    {fmt.formatInt(entity.rows)} shipments
+                    {fmt.formatInt(entity.rows)} {fmt.pluralize(entity.rows, 'shipment')}
                   </Badge>
                 </div>
 
@@ -780,11 +822,11 @@ function NetworkEntitiesList({
                         key={`${entity.key}-prod-${idx}`}
                         className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border/80 bg-surface-subtle px-2 py-0.5 text-[11px]"
                       >
-                        <span className="max-w-[220px] truncate font-medium text-ink">
+                        <span className="max-w-[200px] truncate font-medium text-ink sm:max-w-[220px]">
                           {prod.product}
                         </span>
                         <span className="shrink-0 text-ink-muted tabular-nums">
-                          {fmt.formatQtyKg(prod.qtyKg)}
+                          {fmt.formatQtyKgCompact(prod.qtyKg)}
                         </span>
                       </span>
                     ))}
@@ -815,20 +857,26 @@ function NetworkEntitiesList({
               </div>
 
               <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-2.5 lg:shrink-0 lg:flex-col lg:items-end lg:border-t-0 lg:pt-0">
-                <div className="flex items-baseline gap-4 lg:flex-col lg:items-end lg:gap-0.5">
-                  <div className="text-sm font-semibold text-ink tabular-nums">
-                    {fmt.formatQtyKg(entity.totalKg)}
+                <div className="flex items-baseline gap-3 lg:flex-col lg:items-end lg:gap-0.5">
+                  <div
+                    title={fmt.formatQtyKg(entity.totalKg)}
+                    className="text-sm font-semibold text-ink tabular-nums"
+                  >
+                    {fmt.formatQtyKgCompact(entity.totalKg)}
                   </div>
-                  <div className="text-xs font-medium text-ink-secondary tabular-nums">
+                  <div
+                    title={exactPrimaryTitle}
+                    className="text-xs font-medium text-ink-secondary tabular-nums"
+                  >
                     {primaryValue}
                     <span className="ml-1.5 text-[11px] font-normal text-ink-muted">
                       ({secondaryValue})
                     </span>
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-accent">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-text">
                   {mode === 'states' ? 'Filter State' : 'Open Explorer'}
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                 </span>
               </div>
             </div>

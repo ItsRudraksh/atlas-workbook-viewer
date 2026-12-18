@@ -32,7 +32,7 @@ const MATERIAL_BADGE: Record<
   MaterialClass,
   { label: string; variant: 'secondary' | 'outline'; className?: string }
 > = {
-  API: { label: 'API', variant: 'secondary', className: 'bg-accent-soft text-accent' },
+  API: { label: 'API', variant: 'secondary', className: 'bg-brand-soft text-brand-text' },
   INTERMEDIATE: { label: 'Intermediate', variant: 'secondary' },
   IMPURITY_STD: {
     label: 'Impurity/Std',
@@ -87,7 +87,7 @@ export function ExplorerView() {
             variant="secondary"
             className={
               row.original.direction === 'EXPORT'
-                ? 'bg-accent-soft text-accent'
+                ? 'bg-brand-soft text-brand-text'
                 : 'bg-success-soft text-success'
             }
           >
@@ -483,9 +483,9 @@ export function ExplorerView() {
                             </span>
                             {isSorted ? (
                               explorerSort.desc ? (
-                                <ArrowDown className="h-3 w-3 text-accent" />
+                                <ArrowDown className="h-3 w-3 shrink-0 text-brand-text" />
                               ) : (
-                                <ArrowUp className="h-3 w-3 text-accent" />
+                                <ArrowUp className="h-3 w-3 shrink-0 text-brand-text" />
                               )
                             ) : (
                               <ArrowUpDown className="h-3 w-3 opacity-40" />
@@ -513,7 +513,7 @@ export function ExplorerView() {
                         setSelectedRowId(row.original.id)
                         setDrawer('row')
                       }}
-                      className="h-11 cursor-pointer border-b border-border/60 atlas-transition hover:bg-accent-soft/30"
+                      className="h-11 cursor-pointer border-b border-border/60 atlas-transition hover:bg-brand-soft/35"
                     >
                       {row.getVisibleCells().map((cell) => (
                         <td

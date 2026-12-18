@@ -6,10 +6,12 @@ import {
   formatInt,
   formatQty,
   formatQtyKg,
+  formatQtyKgCompact,
   formatRateInr,
   formatRateUsd,
   formatUsd,
   getCountryIso2,
+  pluralize,
 } from '@/lib/format'
 
 export function useFormatters() {
@@ -21,12 +23,14 @@ export function useFormatters() {
       formatInr,
       formatUsd,
       formatQtyKg,
+      formatQtyKgCompact,
       formatQty,
       formatRateInr,
       formatRateUsd,
       formatInt,
       formatDate,
       getCountryIso2,
+      pluralize,
       formatPrimaryValue(
         inr: number | string | null | undefined,
         usd: number | string | null | undefined,

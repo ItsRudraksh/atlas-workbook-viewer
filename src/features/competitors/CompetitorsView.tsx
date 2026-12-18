@@ -257,7 +257,7 @@ export function CompetitorsView() {
                       variant={active ? 'default' : 'outline'}
                       className={cn(
                         'h-6 gap-1 px-2.5 text-[11px] atlas-transition',
-                        active && isSarv && 'bg-accent text-accent-ink',
+                        active && isSarv && 'bg-brand text-brand-foreground',
                         !active && 'text-ink-secondary hover:bg-muted',
                       )}
                     >
@@ -360,7 +360,7 @@ export function CompetitorsView() {
                 <TableRow
                   key={comp.id}
                   className={cn(
-                    comp.isSarv && 'bg-accent-soft/25 hover:bg-accent-soft/35',
+                    comp.isSarv && 'bg-brand-soft/30 hover:bg-brand-soft/45',
                   )}
                 >
                   <TableCell className="max-w-[230px] whitespace-normal px-3.5 font-semibold text-ink">
@@ -369,7 +369,7 @@ export function CompetitorsView() {
                       {comp.isSarv && (
                         <Badge
                           variant="secondary"
-                          className="bg-accent-soft text-[10px] text-accent"
+                          className="bg-brand-soft text-[10px] font-semibold text-brand-text"
                         >
                           Sarv
                         </Badge>
@@ -473,7 +473,7 @@ export function CompetitorsView() {
       <Card className="overflow-hidden py-0">
         <CardHeader className="border-b border-border py-3.5">
           <CardTitle className="flex items-center gap-2 text-sm">
-            <Globe2 className="h-4 w-4 text-accent" />
+            <Globe2 className="h-4 w-4 shrink-0 text-brand-text" />
             Country White-Space / Gap Analysis
           </CardTitle>
           <CardDescription className="text-xs">

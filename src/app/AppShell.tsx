@@ -5,8 +5,9 @@ import {
   Briefcase,
   Building2,
   Database,
-  Download,
+  FileText,
   HelpCircle,
+  History,
   LayoutGrid,
   Lock,
   Monitor,
@@ -49,14 +50,14 @@ import { OverviewView } from '@/features/overview/OverviewView'
 import { PivotView } from '@/features/pivot/PivotView'
 import { QualityView } from '@/features/quality/QualityView'
 
-const NAV_ITEMS: { id: AppView; label: string; shortLabel: string; icon: typeof Building2 }[] = [
-  { id: 'directory', label: 'Directory', shortLabel: 'Dir', icon: Building2 },
-  { id: 'portfolio', label: 'Portfolio', shortLabel: 'Portfolio', icon: Briefcase },
-  { id: 'competitors', label: 'Competitors', shortLabel: 'Compete', icon: Swords },
-  { id: 'explorer', label: 'Explorer', shortLabel: 'Explorer', icon: Table2 },
-  { id: 'overview', label: 'Overview', shortLabel: 'Overview', icon: BarChart3 },
-  { id: 'pivot', label: 'Pivot', shortLabel: 'Pivot', icon: LayoutGrid },
-  { id: 'quality', label: 'Quality', shortLabel: 'Quality', icon: ShieldCheck },
+const NAV_ITEMS: { id: AppView; label: string; mobileLabel: string; icon: typeof Building2 }[] = [
+  { id: 'directory', label: 'Directory', mobileLabel: 'Dir', icon: Building2 },
+  { id: 'portfolio', label: 'Portfolio', mobileLabel: 'Port', icon: Briefcase },
+  { id: 'competitors', label: 'Competitors', mobileLabel: 'Comp', icon: Swords },
+  { id: 'explorer', label: 'Explorer', mobileLabel: 'Data', icon: Table2 },
+  { id: 'overview', label: 'Overview', mobileLabel: 'Over', icon: BarChart3 },
+  { id: 'pivot', label: 'Pivot', mobileLabel: 'Piv', icon: LayoutGrid },
+  { id: 'quality', label: 'Quality', mobileLabel: 'Qual', icon: ShieldCheck },
 ]
 
 export function AppShell() {
@@ -74,6 +75,7 @@ export function AppShell() {
   const setCommandPaletteOpen = useAtlasStore((s) => s.setCommandPaletteOpen)
   const sheets = useAtlasStore((s) => s.sheets)
   const activeSheetIds = useAtlasStore((s) => s.activeSheetIds)
+  const auditTrail = useAtlasStore((s) => s.auditTrail)
   const lock = useAtlasStore((s) => s.lock)
   const touchActivity = useAtlasStore((s) => s.touchActivity)
 
@@ -96,6 +98,7 @@ export function AppShell() {
   }
 
   const ThemeIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor
+  const auditCount = auditTrail?.length ?? 0
 
   if (status !== 'ready') {
     return (
@@ -108,21 +111,24 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-bg text-ink">
-      {/* Sticky Top Header */}
+      {/* Sticky Responsive Header:
+          - xl+ (>=1280px): Single-row h-14 with logo + 7 nav buttons left, utilities right
+          - md..xl (768-1279px): Clean 2-row header (Row 1 h-12 logo+utilities, Row 2 h-10 nav strip)
+          - <md (<768px): Compact h-12 top bar + fixed 7-column mobile bottom bar */}
       <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-13 max-w-[1600px] items-center justify-between gap-2 px-3 sm:px-4 lg:px-6">
-          {/* Left: Brand + Desktop Navigation */}
-          <div className="flex min-w-0 items-center gap-2 lg:gap-4">
+        <div className="mx-auto flex h-12 max-w-[1600px] items-center justify-between gap-2 px-3 sm:px-4 xl:h-14 xl:px-5">
+          {/* Left: Brand + Inline XL Navigation */}
+          <div className="flex min-w-0 shrink-0 items-center gap-2.5 2xl:gap-4">
             <button
               type="button"
               onClick={() => setView('directory')}
-              className="flex shrink-0 items-center gap-2 rounded-lg py-1 pr-1 text-left cursor-pointer"
+              className="flex shrink-0 items-center gap-2 rounded-lg py-1 pr-1 text-left atlas-press cursor-pointer"
             >
-              <img src="/mark.svg" alt="Atlas" className="h-6 w-6" />
+              <img src="/mark.svg" alt="Atlas" className="h-6 w-6 shrink-0" />
               <span className="text-sm font-semibold tracking-tight text-ink">Atlas</span>
             </button>
 
-            <nav aria-label="Primary views" className="hidden items-center gap-0.5 md:flex">
+            <nav aria-label="Primary views" className="hidden items-center gap-0.5 xl:flex">
               {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
                 const active = view === id
                 return (
@@ -132,13 +138,13 @@ export function AppShell() {
                     size="sm"
                     onClick={() => setView(id)}
                     className={cn(
-                      'h-8 gap-1.5 px-2.5 text-xs font-medium atlas-transition',
+                      'h-8 shrink-0 gap-1.5 px-2 text-[13px] font-medium atlas-transition atlas-press 2xl:px-2.5',
                       active
-                        ? 'bg-accent-soft text-accent hover:bg-accent-soft/80'
+                        ? 'bg-brand-soft text-brand-text hover:bg-brand-soft/80'
                         : 'text-ink-secondary hover:text-ink',
                     )}
                   >
-                    <Icon className="h-3.5 w-3.5" />
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span>{label}</span>
                   </Button>
                 )
@@ -146,17 +152,18 @@ export function AppShell() {
             </nav>
           </div>
 
-          {/* Right: Command Trigger, Currency, Upload, Library, Export, Views, Theme, Lock */}
-          <div className="flex items-center gap-1 sm:gap-1.5">
+          {/* Right: Utility Cluster */}
+          <div className="flex shrink-0 items-center gap-1">
+            {/* Command Palette trigger */}
             <Button
               variant="outline"
               size="sm"
               onClick={() => setCommandPaletteOpen(true)}
               aria-label="Open command palette"
-              className="hidden sm:inline-flex"
+              className="hidden h-8 shrink-0 gap-1.5 px-2 sm:inline-flex atlas-press"
             >
-              <Search className="h-3.5 w-3.5 text-ink-muted" />
-              <span className="hidden text-ink-muted xl:inline">Jump...</span>
+              <Search className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+              <span className="hidden text-xs text-ink-muted 2xl:inline">Jump...</span>
               <kbd className="rounded border border-border bg-surface-subtle px-1 py-0.2 text-[10px] font-medium text-ink-muted">
                 ⌘K
               </kbd>
@@ -167,9 +174,9 @@ export function AppShell() {
               size="icon-sm"
               onClick={() => setCommandPaletteOpen(true)}
               aria-label="Open command palette"
-              className="sm:hidden"
+              className="shrink-0 sm:hidden atlas-press"
             >
-              <Search className="h-4 w-4" />
+              <Search className="h-4 w-4 shrink-0" />
             </Button>
 
             {/* Currency Toggle */}
@@ -181,7 +188,7 @@ export function AppShell() {
                     size="sm"
                     onClick={() => setCurrencyMode(currencyMode === 'INR' ? 'USD' : 'INR')}
                     aria-label="Switch display currency"
-                    className="h-8 px-2 text-[11px] font-semibold tracking-wide tabular-nums"
+                    className="h-8 shrink-0 px-2 text-[11px] font-semibold tracking-wide tabular-nums atlas-press"
                   />
                 }
               >
@@ -190,16 +197,18 @@ export function AppShell() {
               <TooltipContent>Switch display currency (INR / USD)</TooltipContent>
             </Tooltip>
 
+            {/* Upload (md+) */}
             <Button
               variant="outline"
               size="sm"
               onClick={() => setDrawer('upload')}
-              className="hidden xl:inline-flex"
+              className="hidden h-8 shrink-0 gap-1.5 px-2.5 text-xs md:inline-flex atlas-press"
             >
-              <Upload className="h-3.5 w-3.5" />
-              Upload
+              <Upload className="h-3.5 w-3.5 shrink-0" />
+              <span>Upload</span>
             </Button>
 
+            {/* Library (always visible, compact on mobile) */}
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -208,14 +217,15 @@ export function AppShell() {
                     size="sm"
                     onClick={() => setDrawer('library')}
                     aria-label="Manage active dataset sheets"
+                    className="h-8 shrink-0 gap-1.5 px-2 text-xs atlas-press"
                   />
                 }
               >
-                <Database className="h-3.5 w-3.5" />
+                <Database className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden sm:inline">Library</span>
                 <Badge
                   variant="secondary"
-                  className="bg-accent-soft px-1.5 text-[10px] text-accent tabular-nums"
+                  className="bg-brand-soft px-1.5 text-[10px] font-semibold text-brand-text tabular-nums"
                 >
                   {activeSheetIds.length}/{sheets.length}
                 </Badge>
@@ -223,56 +233,54 @@ export function AppShell() {
               <TooltipContent>Manage active dataset sheets</TooltipContent>
             </Tooltip>
 
-            {/* Desktop utility icons */}
-            <div className="hidden items-center gap-0.5 lg:flex">
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => setDrawer('views')}
-                      aria-label="Saved views"
-                    />
-                  }
-                >
-                  <Bookmark className="h-4 w-4" />
-                </TooltipTrigger>
-                <TooltipContent>Saved Views</TooltipContent>
-              </Tooltip>
+            {/* Reports Studio (md+) */}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setDrawer('export')}
+                    aria-label="Open Executive Report Studio and CSV exports"
+                    className="hidden h-8 shrink-0 gap-1.5 px-2.5 text-xs md:inline-flex atlas-press"
+                  />
+                }
+              >
+                <FileText className="h-3.5 w-3.5 shrink-0" />
+                <span>Reports</span>
+              </TooltipTrigger>
+              <TooltipContent>Executive Report Studio (DOCX, PDF, XLSX, CSV)</TooltipContent>
+            </Tooltip>
 
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => setDrawer('export')}
-                      aria-label="Export CSV"
-                    />
-                  }
-                >
-                  <Download className="h-4 w-4" />
-                </TooltipTrigger>
-                <TooltipContent>Export CSV</TooltipContent>
-              </Tooltip>
+            {/* Audit Trail (md+) */}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setDrawer('audit')}
+                    aria-label="Open Click-Through Audit Trail"
+                    className="hidden h-8 shrink-0 gap-1.5 px-2.5 text-xs md:inline-flex atlas-press"
+                  />
+                }
+              >
+                <History className="h-3.5 w-3.5 shrink-0" />
+                <span>Audit</span>
+                {auditCount > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className="bg-brand-soft px-1.5 text-[10px] font-semibold text-brand-text tabular-nums"
+                  >
+                    {auditCount}
+                  </Badge>
+                )}
+              </TooltipTrigger>
+              <TooltipContent>Click-Through Audit Trail &amp; SHA-256 Lineage</TooltipContent>
+            </Tooltip>
 
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => setDrawer('help')}
-                      aria-label="Keyboard shortcuts and help"
-                    />
-                  }
-                >
-                  <HelpCircle className="h-4 w-4" />
-                </TooltipTrigger>
-                <TooltipContent>Shortcuts &amp; Search Guide</TooltipContent>
-              </Tooltip>
-
+            {/* Desktop xl+ Theme & Lock + Overflow (Views/Help) */}
+            <div className="hidden shrink-0 items-center gap-0.5 xl:flex">
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -281,10 +289,11 @@ export function AppShell() {
                       size="icon-sm"
                       onClick={cycleTheme}
                       aria-label={`Theme: ${theme}`}
+                      className="atlas-press"
                     />
                   }
                 >
-                  <ThemeIcon className="h-4 w-4" />
+                  <ThemeIcon className="h-4 w-4 shrink-0" />
                 </TooltipTrigger>
                 <TooltipContent>Theme: {theme} (click to cycle)</TooltipContent>
               </Tooltip>
@@ -297,42 +306,97 @@ export function AppShell() {
                       size="icon-sm"
                       onClick={() => lock('Locked manually')}
                       aria-label="Lock session"
+                      className="atlas-press"
                     />
                   }
                 >
-                  <Lock className="h-4 w-4" />
+                  <Lock className="h-4 w-4 shrink-0" />
                 </TooltipTrigger>
                 <TooltipContent>Lock session</TooltipContent>
               </Tooltip>
-            </div>
 
-            {/* Compact Actions & Theme Dropdown Menu on smaller screens */}
-            <div className="lg:hidden">
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
-                    <Button variant="ghost" size="icon-sm" aria-label="More actions and theme" />
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Saved views and shortcuts"
+                      className="atlas-press"
+                    />
                   }
                 >
-                  <MoreHorizontal className="h-4 w-4" />
+                  <MoreHorizontal className="h-4 w-4 shrink-0" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
                   <DropdownMenuGroup>
-                    <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                    <DropdownMenuItem onClick={() => setDrawer('upload')}>
-                      <Upload className="h-3.5 w-3.5" />
-                      Upload Workbook
-                    </DropdownMenuItem>
+                    <DropdownMenuLabel>Workspace</DropdownMenuLabel>
                     <DropdownMenuItem onClick={() => setDrawer('views')}>
-                      <Bookmark className="h-3.5 w-3.5" />
+                      <Bookmark className="h-3.5 w-3.5 shrink-0" />
                       Saved Views
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setDrawer('export')}>
-                      <Download className="h-3.5 w-3.5" />
-                      Export CSV
+                    <DropdownMenuItem onClick={() => setDrawer('help')}>
+                      <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                      Shortcuts &amp; Guide
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            {/* Compact More Dropdown on <xl screens */}
+            <div className="shrink-0 xl:hidden">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="More actions and theme"
+                      className="atlas-press"
+                    />
+                  }
+                >
+                  <MoreHorizontal className="h-4 w-4 shrink-0" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                    <DropdownMenuItem
+                      onClick={() => setDrawer('upload')}
+                      className="md:hidden"
+                    >
+                      <Upload className="h-3.5 w-3.5 shrink-0" />
+                      Upload Workbook
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => setDrawer('export')}
+                      className="md:hidden"
+                    >
+                      <FileText className="h-3.5 w-3.5 shrink-0" />
+                      Reports &amp; CSV Export
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => setDrawer('audit')}
+                      className="md:hidden"
+                    >
+                      <History className="h-3.5 w-3.5 shrink-0" />
+                      <span>Audit Trail</span>
+                      {auditCount > 0 && (
+                        <Badge
+                          variant="secondary"
+                          className="ml-auto bg-brand-soft px-1.5 text-[10px] text-brand-text tabular-nums"
+                        >
+                          {auditCount}
+                        </Badge>
+                      )}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setDrawer('views')}>
+                      <Bookmark className="h-3.5 w-3.5 shrink-0" />
+                      Saved Views
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setDrawer('help')}>
-                      <HelpCircle className="h-3.5 w-3.5" />
+                      <HelpCircle className="h-3.5 w-3.5 shrink-0" />
                       Shortcuts &amp; Guide
                     </DropdownMenuItem>
                   </DropdownMenuGroup>
@@ -340,15 +404,15 @@ export function AppShell() {
                   <DropdownMenuGroup>
                     <DropdownMenuLabel>Theme ({theme})</DropdownMenuLabel>
                     <DropdownMenuItem onClick={() => setTheme('light')}>
-                      <Sun className="h-3.5 w-3.5" />
+                      <Sun className="h-3.5 w-3.5 shrink-0" />
                       Light
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setTheme('dark')}>
-                      <Moon className="h-3.5 w-3.5" />
+                      <Moon className="h-3.5 w-3.5 shrink-0" />
                       Dark
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setTheme('system')}>
-                      <Monitor className="h-3.5 w-3.5" />
+                      <Monitor className="h-3.5 w-3.5 shrink-0" />
                       System
                     </DropdownMenuItem>
                   </DropdownMenuGroup>
@@ -357,13 +421,42 @@ export function AppShell() {
                     variant="destructive"
                     onClick={() => lock('Locked manually')}
                   >
-                    <Lock className="h-3.5 w-3.5" />
+                    <Lock className="h-3.5 w-3.5 shrink-0" />
                     Lock Session
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
           </div>
+        </div>
+
+        {/* Row 2 for md..xl (768px - 1279px): Clean horizontal navigation strip with zero overlap */}
+        <div className="hidden border-t border-border bg-surface-subtle/40 md:block xl:hidden">
+          <nav
+            aria-label="Primary views"
+            className="mx-auto flex h-10 max-w-[1600px] items-center justify-between gap-1 px-4"
+          >
+            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+              const active = view === id
+              return (
+                <Button
+                  key={id}
+                  variant={active ? 'secondary' : 'ghost'}
+                  size="sm"
+                  onClick={() => setView(id)}
+                  className={cn(
+                    'h-7.5 flex-1 gap-1.5 px-2 text-xs font-medium atlas-transition atlas-press',
+                    active
+                      ? 'bg-brand-soft text-brand-text hover:bg-brand-soft/80'
+                      : 'text-ink-secondary hover:text-ink',
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </Button>
+              )
+            })}
+          </nav>
         </div>
       </header>
 
@@ -381,25 +474,27 @@ export function AppShell() {
         {view === 'quality' && <QualityView />}
       </main>
 
-      {/* Mobile Scrollable Compact Bottom Tab Bar */}
+      {/* Mobile Fixed 7-Column Bottom Tab Bar — zero horizontal clipping at 375px */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-0.5 overflow-x-auto border-t border-border bg-surface/95 px-1.5 py-1.5 backdrop-blur-xs md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid w-full grid-cols-7 border-t border-border bg-surface/95 px-0.5 py-1 backdrop-blur-xs md:hidden"
       >
-        {NAV_ITEMS.map(({ id, shortLabel, icon: Icon }) => {
+        {NAV_ITEMS.map(({ id, mobileLabel, label, icon: Icon }) => {
           const active = view === id
           return (
             <button
               key={id}
               type="button"
               onClick={() => setView(id)}
+              aria-label={label}
+              aria-current={active ? 'page' : undefined}
               className={cn(
-                'flex min-w-[54px] flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1.5 py-1 text-[10px] font-medium atlas-transition cursor-pointer',
-                active ? 'bg-accent-soft/70 text-accent' : 'text-ink-muted hover:text-ink',
+                'flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 py-1 text-[10px] leading-tight font-medium atlas-transition atlas-press cursor-pointer',
+                active ? 'bg-brand-soft text-brand-text' : 'text-ink-muted hover:text-ink',
               )}
             >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{shortLabel}</span>
+              <Icon className="size-4 shrink-0" />
+              <span className="max-w-full truncate">{mobileLabel}</span>
             </button>
           )
         })}
@@ -502,16 +597,16 @@ function ActiveFilterBar() {
           <Badge
             key={pill.key}
             variant="secondary"
-            className="max-w-[260px] gap-1 rounded-md border border-accent/25 bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent"
+            className="max-w-[260px] gap-1 rounded-md border border-brand/25 bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand-text"
           >
             <span className="truncate">{pill.label}</span>
             <button
               type="button"
               onClick={pill.onClear}
               aria-label={`Remove filter ${pill.label}`}
-              className="shrink-0 rounded p-0.5 hover:bg-accent/15 cursor-pointer"
+              className="shrink-0 rounded p-0.5 hover:bg-brand/15 cursor-pointer"
             >
-              <X className="h-3 w-3" />
+              <X className="h-3 w-3 shrink-0" />
             </button>
           </Badge>
         ))}

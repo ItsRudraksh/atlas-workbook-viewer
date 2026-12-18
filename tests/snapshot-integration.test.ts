@@ -17,7 +17,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const SNAPSHOT_PATH = path.resolve(__dirname, '../public/snapshot.bin')
 const CODE_PATH = path.resolve(
   __dirname,
-  '../../artifacts/file_generation/ttl=63d/output/Atlas-V2-access-code.txt',
+  '../../artifacts/file_generation/ttl=63d/output/Atlas-V3-access-code.txt',
 )
 
 describe('Atlas V2 Encrypted Snapshot Integration (Feb 2026 Export)', () => {

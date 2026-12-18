@@ -1,5 +1,11 @@
 import { AAD_UPLOADS, AAD_VIEWS, decryptLocalData, encryptLocalData } from '@/lib/security'
-import type { CanonicalTradeRow, DatasetSheetMeta, PortfolioProduct, SavedView } from '@/types/atlas'
+import type {
+  AuditTrailEntry,
+  CanonicalTradeRow,
+  DatasetSheetMeta,
+  PortfolioProduct,
+  SavedView,
+} from '@/types/atlas'
 
 const IDB_NAME = 'atlas_encrypted_store_v1'
 const IDB_STORE = 'blobs'
@@ -7,6 +13,7 @@ const OPFS_DIR = 'atlas_v1_encrypted'
 
 const VIEWS_KEY = 'saved_views.enc'
 const PORTFOLIO_KEY = 'portfolio_catalog.enc'
+const AUDIT_KEY = 'audit_trail.enc'
 const UPLOAD_PREFIX = 'upload_'
 
 interface StoredUploadRecord {
@@ -314,4 +321,38 @@ export async function loadEncryptedPortfolioCatalog(
  */
 export async function deleteEncryptedPortfolioCatalog(): Promise<void> {
   await deleteBlob(PORTFOLIO_KEY)
+}
+
+/**
+ * Encrypts and persists the click-through audit trail using viewsKey (AES-256-GCM + AAD).
+ */
+export async function saveEncryptedAuditTrail(
+  viewsKey: CryptoKey,
+  entries: AuditTrailEntry[],
+): Promise<void> {
+  const payload = await encryptLocalData(viewsKey, AAD_VIEWS, entries)
+  await writeBlob(AUDIT_KEY, payload)
+}
+
+/**
+ * Loads and decrypts the persisted audit trail. Returns [] if absent or unreadable.
+ */
+export async function loadEncryptedAuditTrail(
+  viewsKey: CryptoKey,
+): Promise<AuditTrailEntry[]> {
+  const blob = await readBlob(AUDIT_KEY)
+  if (!blob) return []
+  try {
+    const parsed = await decryptLocalData(viewsKey, AAD_VIEWS, blob)
+    return Array.isArray(parsed) ? (parsed as AuditTrailEntry[]) : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Deletes the persisted encrypted audit trail.
+ */
+export async function deleteEncryptedAuditTrail(): Promise<void> {
+  await deleteBlob(AUDIT_KEY)
 }

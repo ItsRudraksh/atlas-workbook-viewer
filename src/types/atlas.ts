@@ -16,6 +16,7 @@ export type DrawerId =
   | 'upload'
   | 'export'
   | 'views'
+  | 'audit'
   | 'help'
 
 export interface DatasetSheetMeta {
@@ -416,4 +417,75 @@ export interface CompetitorBenchmarkResult {
   }[]
   flowNodes: { name: string; depth: number }[]
   flowLinks: CompetitorFlowLink[]
+}
+
+// ============================================================================
+// Atlas V3 Types — 1-Click Executive Reports, Audit Trail & Reconciliation
+// ============================================================================
+
+export type ExecutiveReportFormat = 'docx' | 'pdf' | 'xlsx'
+
+export interface AuditTrailEntry {
+  id: string
+  timestamp: string
+  action: 'query' | 'report_docx' | 'report_pdf' | 'report_xlsx' | 'export_csv' | 'reconcile' | 'upload'
+  label: string
+  activeSheetIds: string[]
+  activeSheetNames: string[]
+  matchedRows: number
+  excludedDuplicates: boolean
+  outlierRowsTrimmed: number
+  totalKg: number
+  totalInr: string
+  totalUsd: string
+  queryHash: string // SHA-256 fingerprint of query + active sheets
+  querySnapshot: QueryState
+}
+
+export interface InternalBillingRow {
+  invoiceNo: string
+  date: string
+  productDesc: string
+  buyerName: string
+  country: string
+  qtyKg: number | null
+  valueInr: number | null
+  valueUsd: number | null
+}
+
+export type ReconciliationStatus = 'matched' | 'qty_variance' | 'value_variance' | 'billing_only' | 'customs_only'
+
+export interface ReconciliationMatchRow {
+  id: string
+  invoiceNo: string
+  status: ReconciliationStatus
+  billingDate: string
+  customsDate: string
+  productDesc: string
+  buyerName: string
+  country: string
+  billingQtyKg: number | null
+  customsQtyKg: number | null
+  qtyDiffKg: number | null
+  billingInr: number | null
+  customsInr: number | null
+  valueDiffInr: number | null
+  customsRowId: number | null
+}
+
+export interface ReconciliationResult {
+  fileName: string
+  reconciledAt: string
+  totalBillingRows: number
+  totalCustomsRows: number
+  matchedCount: number
+  qtyVarianceCount: number
+  valueVarianceCount: number
+  billingOnlyCount: number
+  customsOnlyCount: number
+  totalBillingKg: number
+  totalCustomsKg: number
+  totalBillingInr: string
+  totalCustomsInr: string
+  rows: ReconciliationMatchRow[]
 }

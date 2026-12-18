@@ -22,10 +22,11 @@
   --color-border: var(--border-subtle);
   --color-border-strong: var(--border-strong);
 
-  --color-accent: var(--accent-primary);
-  --color-accent-hover: var(--accent-hover);
-  --color-accent-soft: var(--accent-soft);
-  --color-accent-ink: var(--accent-ink);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-text: var(--brand-text);
 
   --color-success: var(--status-success);
   --color-success-soft: var(--status-success-soft);
@@ -50,10 +51,12 @@
   --border-subtle: oklch(0.90 0.008 255);
   --border-strong: oklch(0.82 0.012 255);
 
-  --accent-primary: oklch(0.47 0.145 258);
-  --accent-hover: oklch(0.41 0.155 258);
-  --accent-soft: oklch(0.945 0.028 258);
-  --accent-ink: oklch(0.99 0.005 258);
+  /* Dedicated Atlas brand cobalt tokens (strictly separated from shadcn neutral --accent) */
+  --brand: oklch(0.45 0.16 258);
+  --brand-hover: oklch(0.39 0.17 258);
+  --brand-soft: oklch(0.935 0.032 258);
+  --brand-foreground: oklch(0.99 0.005 258);
+  --brand-text: oklch(0.38 0.16 258);
 
   --status-success: oklch(0.49 0.13 155);
   --status-success-soft: oklch(0.94 0.032 155);
@@ -65,68 +68,38 @@
   color-scheme: light;
 
   --background: oklch(1 0 0);
-
   --foreground: oklch(0.145 0 0);
-
   --card: oklch(1 0 0);
-
   --card-foreground: oklch(0.145 0 0);
-
   --popover: oklch(1 0 0);
-
   --popover-foreground: oklch(0.145 0 0);
-
   --primary: oklch(0.205 0 0);
-
   --primary-foreground: oklch(0.985 0 0);
-
   --secondary: oklch(0.97 0 0);
-
   --secondary-foreground: oklch(0.205 0 0);
-
   --muted: oklch(0.97 0 0);
-
   --muted-foreground: oklch(0.556 0 0);
-
-  --accent: oklch(0.97 0 0);
-
+  /* shadcn neutral hover surface */
+  --accent: oklch(0.96 0.004 255);
   --accent-foreground: oklch(0.205 0 0);
-
   --destructive: oklch(0.577 0.245 27.325);
-
-  --border: oklch(0.922 0 0);
-
-  --input: oklch(0.922 0 0);
-
-  --ring: oklch(0.708 0 0);
-
+  --border: oklch(0.90 0.008 255);
+  --input: oklch(0.90 0.008 255);
+  --ring: oklch(0.45 0.16 258);
   --chart-1: oklch(0.87 0 0);
-
   --chart-2: oklch(0.556 0 0);
-
   --chart-3: oklch(0.439 0 0);
-
   --chart-4: oklch(0.371 0 0);
-
   --chart-5: oklch(0.269 0 0);
-
   --radius: 0.625rem;
-
   --sidebar: oklch(0.985 0 0);
-
   --sidebar-foreground: oklch(0.145 0 0);
-
   --sidebar-primary: oklch(0.205 0 0);
-
   --sidebar-primary-foreground: oklch(0.985 0 0);
-
   --sidebar-accent: oklch(0.97 0 0);
-
   --sidebar-accent-foreground: oklch(0.205 0 0);
-
   --sidebar-border: oklch(0.922 0 0);
-
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-ring: oklch(0.45 0.16 258);
 }
 
 .dark {
@@ -142,10 +115,12 @@
   --border-subtle: oklch(0.275 0.015 258);
   --border-strong: oklch(0.36 0.018 258);
 
-  --accent-primary: oklch(0.66 0.145 255);
-  --accent-hover: oklch(0.72 0.145 255);
-  --accent-soft: oklch(0.25 0.048 255);
-  --accent-ink: oklch(0.13 0.015 258);
+  /* Dedicated Atlas brand cobalt tokens in Dark mode (WCAG AAA contrast on --brand-soft) */
+  --brand: oklch(0.66 0.15 255);
+  --brand-hover: oklch(0.72 0.15 255);
+  --brand-soft: oklch(0.24 0.055 258);
+  --brand-foreground: oklch(0.13 0.015 258);
+  --brand-text: oklch(0.78 0.12 255);
 
   --status-success: oklch(0.72 0.13 155);
   --status-success-soft: oklch(0.24 0.045 155);
@@ -156,67 +131,38 @@
 
   color-scheme: dark;
 
-  --background: oklch(0.145 0 0);
-
-  --foreground: oklch(0.985 0 0);
-
-  --card: oklch(0.205 0 0);
-
-  --card-foreground: oklch(0.985 0 0);
-
-  --popover: oklch(0.205 0 0);
-
-  --popover-foreground: oklch(0.985 0 0);
-
+  --background: oklch(0.145 0.012 258);
+  --foreground: oklch(0.945 0.008 255);
+  --card: oklch(0.18 0.014 258);
+  --card-foreground: oklch(0.945 0.008 255);
+  --popover: oklch(0.205 0.015 258);
+  --popover-foreground: oklch(0.945 0.008 255);
   --primary: oklch(0.922 0 0);
-
   --primary-foreground: oklch(0.205 0 0);
-
-  --secondary: oklch(0.269 0 0);
-
-  --secondary-foreground: oklch(0.985 0 0);
-
-  --muted: oklch(0.269 0 0);
-
-  --muted-foreground: oklch(0.708 0 0);
-
-  --accent: oklch(0.269 0 0);
-
-  --accent-foreground: oklch(0.985 0 0);
-
+  --secondary: oklch(0.269 0.014 258);
+  --secondary-foreground: oklch(0.945 0.008 255);
+  --muted: oklch(0.24 0.014 258);
+  --muted-foreground: oklch(0.68 0.012 255);
+  /* shadcn neutral hover surface */
+  --accent: oklch(0.25 0.015 258);
+  --accent-foreground: oklch(0.945 0.008 255);
   --destructive: oklch(0.704 0.191 22.216);
-
-  --border: oklch(1 0 0 / 10%);
-
-  --input: oklch(1 0 0 / 15%);
-
-  --ring: oklch(0.556 0 0);
-
+  --border: oklch(0.275 0.015 258);
+  --input: oklch(0.32 0.015 258);
+  --ring: oklch(0.66 0.15 255);
   --chart-1: oklch(0.87 0 0);
-
   --chart-2: oklch(0.556 0 0);
-
   --chart-3: oklch(0.439 0 0);
-
   --chart-4: oklch(0.371 0 0);
-
   --chart-5: oklch(0.269 0 0);
-
-  --sidebar: oklch(0.205 0 0);
-
-  --sidebar-foreground: oklch(0.985 0 0);
-
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-
-  --sidebar-accent: oklch(0.269 0 0);
-
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-
-  --sidebar-border: oklch(1 0 0 / 10%);
-
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar: oklch(0.18 0.014 258);
+  --sidebar-foreground: oklch(0.945 0.008 255);
+  --sidebar-primary: oklch(0.66 0.15 255);
+  --sidebar-primary-foreground: oklch(0.13 0.015 258);
+  --sidebar-accent: oklch(0.25 0.015 258);
+  --sidebar-accent-foreground: oklch(0.945 0.008 255);
+  --sidebar-border: oklch(0.275 0.015 258);
+  --sidebar-ring: oklch(0.66 0.15 255);
 }
 
 @layer base {
@@ -255,8 +201,14 @@
   transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+.atlas-press {
+  transition-property: transform, background-color, border-color, color, opacity;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
 .atlas-press:active {
-  transform: scale(0.985);
+  transform: scale(0.97);
 }
 
 @keyframes border-beam-rotate {
@@ -280,7 +232,8 @@
   }
 
   .atlas-transition,
-  .atlas-press {
+  .atlas-press,
+  .atlas-press:active {
     transition-duration: 0.01ms !important;
     transform: none !important;
   }

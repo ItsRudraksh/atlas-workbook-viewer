@@ -1,10 +1,10 @@
 @echo off
 setlocal
-title Atlas Platform V2 - Native Windows Launcher
+title Atlas Platform V3 - Native Windows Launcher
 cd /d "%~dp0"
 
 echo ========================================================
-echo   Atlas Platform V2 - Trade & Competitive Intelligence
+echo   Atlas Platform V3 - Trade Intelligence & Reporting
 echo   Native Windows 11 Launcher (Zero Docker)
 echo ========================================================
 echo.
@@ -37,7 +37,7 @@ if not exist "dist\index.html" (
     )
 )
 
-echo [3/3] Starting local Atlas V2 server on http://127.0.0.1:4173 ...
+echo [3/3] Starting local Atlas V3 server on http://127.0.0.1:4173 ...
 echo Press Ctrl+C in this window to stop Atlas.
 start "" "http://127.0.0.1:4173"
 call npx vite preview --host 127.0.0.1 --port 4173

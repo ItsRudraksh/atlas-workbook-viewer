@@ -323,14 +323,16 @@ export function PortfolioView() {
         />
         <KpiCard
           label="Total Market Qty"
-          value={fmt.formatQtyKg(kpis.marketQtyKg)}
+          value={fmt.formatQtyKgCompact(kpis.marketQtyKg)}
+          exactTitle={fmt.formatQtyKg(kpis.marketQtyKg)}
           sub="Portfolio molecules combined"
           highlight
           loading={loading && !data}
         />
         <KpiCard
           label="Sarv Biolabs Qty & Share"
-          value={fmt.formatQtyKg(kpis.sarvQtyKg)}
+          value={fmt.formatQtyKgCompact(kpis.sarvQtyKg)}
+          exactTitle={fmt.formatQtyKg(kpis.sarvQtyKg)}
           sub={`${kpis.sarvSharePct.toFixed(1)}% market share`}
           loading={loading && !data}
         />
@@ -487,7 +489,7 @@ export function PortfolioView() {
                           <div className="text-[10px] font-medium uppercase tracking-wider text-ink-muted">
                             Sarv Biolabs
                           </div>
-                          <div className="mt-0.5 text-sm font-semibold text-accent tabular-nums">
+                          <div className="mt-0.5 text-sm font-semibold text-brand-text tabular-nums">
                             {fmt.formatQtyKg(item.sarvQtyKg)}
                           </div>
                           <div className="text-[10px] text-ink-muted tabular-nums">
@@ -938,12 +940,14 @@ export function PortfolioView() {
 function KpiCard({
   label,
   value,
+  exactTitle,
   sub,
   highlight = false,
   loading = false,
 }: {
   label: string
   value: string
+  exactTitle?: string
   sub?: string
   highlight?: boolean
   loading?: boolean
@@ -951,15 +955,18 @@ function KpiCard({
   return (
     <Card
       className={cn(
-        'gap-1 px-3.5 py-3',
-        highlight && 'border-accent/35 bg-accent-soft/20 ring-accent/25',
+        'min-w-0 gap-1 px-3.5 py-3',
+        highlight && 'border-brand/35 bg-brand-soft/30 ring-brand/25',
       )}
     >
-      <div className="text-[11px] font-medium text-ink-muted">{label}</div>
+      <div className="truncate text-[11px] font-medium text-ink-muted">{label}</div>
       {loading ? (
         <Skeleton className="mt-1 h-6 w-24" />
       ) : (
-        <div className="truncate text-lg font-semibold tracking-tight text-ink tabular-nums">
+        <div
+          title={exactTitle ?? value}
+          className="text-base font-semibold tracking-tight text-ink tabular-nums sm:text-lg"
+        >
           {value}
         </div>
       )}

@@ -1,9 +1,9 @@
-# Atlas Platform V2 - Native Windows 11 PowerShell Launcher (Zero Docker)
+# Atlas Platform V3 - Native Windows 11 PowerShell Launcher (Zero Docker)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 Write-Host "========================================================" -ForegroundColor Cyan
-Write-Host "  Atlas Platform V2 - Trade & Competitive Intelligence" -ForegroundColor Cyan
+Write-Host "  Atlas Platform V3 - Trade Intelligence & Reporting" -ForegroundColor Cyan
 Write-Host "  Native Windows 11 Launcher (Zero Docker)" -ForegroundColor Cyan
 Write-Host "========================================================" -ForegroundColor Cyan
 
@@ -23,6 +23,6 @@ if (-not (Test-Path "dist\index.html")) {
 }
 
 $url = "http://127.0.0.1:4173"
-Write-Host "[3/3] Starting Atlas V2 on $url (Press Ctrl+C to stop)..." -ForegroundColor Green
+Write-Host "[3/3] Starting Atlas V3 on $url (Press Ctrl+C to stop)..." -ForegroundColor Green
 Start-Process $url
 npx vite preview --host 127.0.0.1 --port 4173

@@ -61,7 +61,7 @@ export function LibraryDrawer({
                       className={cn(
                         'rounded-xl border p-3 atlas-transition',
                         active
-                          ? 'border-accent/45 bg-accent-soft/20'
+                          ? 'border-brand/45 bg-brand-soft/25'
                           : 'border-border bg-surface opacity-75',
                       )}
                     >
@@ -82,7 +82,7 @@ export function LibraryDrawer({
                               variant="secondary"
                               className={
                                 sheet.direction === 'EXPORT'
-                                  ? 'bg-accent-soft text-accent'
+                                  ? 'bg-brand-soft text-brand-text'
                                   : 'bg-success-soft text-success'
                               }
                             >

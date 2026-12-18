@@ -37,10 +37,19 @@ const INT_FMT = new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 0,
 })
 
+const PLURAL_RULES = new Intl.PluralRules('en-IN')
+
 const MONTHS_SHORT = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ] as const
+
+/**
+ * Locale-aware pluralization using Intl.PluralRules('en-IN').
+ */
+export function pluralize(count: number, singular: string, plural?: string): string {
+  return PLURAL_RULES.select(count) === 'one' ? singular : (plural ?? `${singular}s`)
+}
 
 /**
  * Formats an INR value using the Indian numbering system.
@@ -117,6 +126,30 @@ export function formatQtyKg(kg: number | null | undefined): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(num)} kg`
+}
+
+/**
+ * Compact Indian-scale kilogram formatter for KPI cards to avoid numeric truncation.
+ * >= 1e7 -> 39.16 Cr kg
+ * >= 1e5 -> 4.73 L kg
+ * >= 1e4 -> 45,230 kg
+ * otherwise -> formatQtyKg(kg)
+ */
+export function formatQtyKgCompact(kg: number | null | undefined): string {
+  const num = toFiniteNumber(kg)
+  if (num === null) return '—'
+  const sign = num < 0 ? '-' : ''
+  const abs = Math.abs(num)
+  if (abs >= 1e7) {
+    return `${sign}${(abs / 1e7).toFixed(2)} Cr kg`
+  }
+  if (abs >= 1e5) {
+    return `${sign}${(abs / 1e5).toFixed(2)} L kg`
+  }
+  if (abs >= 1e4) {
+    return `${sign}${INT_FMT.format(Math.round(abs))} kg`
+  }
+  return formatQtyKg(num)
 }
 
 /**

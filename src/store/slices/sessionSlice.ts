@@ -2,6 +2,7 @@ import type { StateCreator } from 'zustand'
 import type { AtlasStore } from '@/store'
 import { decodeAccessCode, deriveKeys, zeroizeBytes } from '@/lib/security'
 import {
+  loadEncryptedAuditTrail,
   loadEncryptedPortfolioCatalog,
   loadEncryptedUploadSheets,
   loadEncryptedViews,
@@ -77,7 +78,7 @@ export const createSessionSlice: StateCreator<AtlasStore, [], [], SessionSlice> 
       runtimeViewsKey = derived.viewsKey
       runtimeUploadsKey = derived.uploadsKey
 
-      // Hydrate locally persisted encrypted uploads & saved views
+      // Hydrate locally persisted encrypted uploads, saved views, portfolio catalog & audit trail
       let allSheets = initResult.sheets
       try {
         const persistedUploads = await loadEncryptedUploadSheets(derived.uploadsKey)
@@ -106,6 +107,13 @@ export const createSessionSlice: StateCreator<AtlasStore, [], [], SessionSlice> 
         portfolioCatalog = [...SARV_PORTFOLIO_CATALOG]
       }
 
+      let auditTrail = get().auditTrail
+      try {
+        auditTrail = await loadEncryptedAuditTrail(derived.viewsKey)
+      } catch {
+        auditTrail = []
+      }
+
       const activeIds = allSheets.map((s) => s.id)
       set({
         status: 'ready',
@@ -115,6 +123,7 @@ export const createSessionSlice: StateCreator<AtlasStore, [], [], SessionSlice> 
         activeSheetIds: activeIds,
         savedViews,
         portfolioCatalog,
+        auditTrail,
         query: {
           ...get().query,
           activeSheetIds: activeIds,
@@ -141,6 +150,9 @@ export const createSessionSlice: StateCreator<AtlasStore, [], [], SessionSlice> 
       sheets: [],
       activeSheetIds: [],
       savedViews: [],
+      auditTrail: [],
+      reconciliationResult: null,
+      reconciling: false,
       portfolioCatalog: [...SARV_PORTFOLIO_CATALOG],
       selectedRowId: null,
       drawer: null,

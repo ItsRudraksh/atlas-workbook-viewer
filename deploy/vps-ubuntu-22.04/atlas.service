@@ -1,0 +1,43 @@
+[Unit]
+Description=Atlas Platform V3 Preview / Application Service
+Documentation=file:///opt/atlas/deploy/vps-ubuntu-22.04/DEPLOYMENT.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=atlas
+Group=atlas
+WorkingDirectory=/opt/atlas
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
+Restart=on-failure
+RestartSec=5s
+
+# Process & Filesystem Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+ReadOnlyPaths=/opt/atlas
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+# Resource Guards (Hostinger KVM 4: 4 vCPU, 16 GB RAM)
+MemoryMax=2G
+CPUQuota=200%
+LimitNOFILE=65536
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=atlas-v3
+
+[Install]
+WantedBy=multi-user.target
