@@ -34,6 +34,7 @@ import {
   computeOutlierProtectedRate,
   expandCompactRow,
 } from '@/lib/schema'
+import { loadEncryptedUploadSheets, saveEncryptedUploadSheet } from '@/lib/opfs'
 import {
   decodeAccessCode,
   decryptSnapshot,
@@ -66,7 +67,7 @@ export interface WorkerRequest {
   id: number
   type:
     | 'INIT_SNAPSHOT'
-    | 'APPEND_SHEETS'
+    | 'IMPORT_WORKBOOK'
     | 'REMOVE_SHEET'
     | 'QUERY_DIRECTORY'
     | 'QUERY_NETWORK'
@@ -78,7 +79,6 @@ export interface WorkerRequest {
     | 'QUERY_COMPETITORS'
     | 'GET_ROW'
     | 'EXPORT_CSV'
-    | 'LOCK'
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   payload?: any
 }
@@ -311,30 +311,27 @@ export class AtlasQueryEngine {
     return { sheets: this.sheets, totalRows: this.rows.length }
   }
 
-  appendSheets(
-    incoming: { meta: DatasetSheetMeta; rows: CanonicalTradeRow[] }[],
-  ): { sheets: DatasetSheetMeta[]; addedCount: number; totalRows: number } {
+  appendSheets(incoming: { meta: DatasetSheetMeta; rows: CanonicalTradeRow[] }[]) {
     const existingFingerprints = new Set(this.sheets.map((s) => s.fingerprint))
-    let addedCount = 0
+    const added: typeof incoming = []
 
     for (const item of incoming) {
       if (existingFingerprints.has(item.meta.fingerprint)) continue
       existingFingerprints.add(item.meta.fingerprint)
       this.sheets.push(item.meta)
-      for (let i = 0; i < item.rows.length; i++) {
-        this.rows.push({
-          ...item.rows[i],
-          id: this.nextRowId++,
-          sheetId: item.meta.id,
-        })
+      // The parser and encrypted storage loader both return rows owned by this worker.
+      for (const row of item.rows) {
+        row.id = this.nextRowId++
+        row.sheetId = item.meta.id
+        this.rows.push(row)
       }
-      addedCount++
+      added.push(item)
     }
 
-    if (addedCount > 0) {
+    if (added.length > 0) {
       this.rebuildIndexes()
     }
-    return { sheets: [...this.sheets], addedCount, totalRows: this.rows.length }
+    return added
   }
 
   removeSheet(sheetId: string): { sheets: DatasetSheetMeta[]; totalRows: number } {
@@ -2182,6 +2179,7 @@ export class AtlasQueryEngine {
 // ============================================================================
 
 const engine = new AtlasQueryEngine()
+let uploadsKey: CryptoKey | null = null
 
 if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') {
   self.addEventListener('message', async (ev: MessageEvent<WorkerRequest>) => {
@@ -2204,12 +2202,17 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
           const { buffer, code } = req.payload as { buffer: ArrayBuffer; code: string }
           const masterBytes = decodeAccessCode(code)
           try {
-            const { snapshotKey } = await deriveKeys(masterBytes)
+            const { snapshotKey, uploadsKey: localUploadsKey } = await deriveKeys(masterBytes)
             const snapshot = (await decryptSnapshot(buffer, snapshotKey)) as SnapshotPayload
-            const loaded = engine.loadSnapshotObject(snapshot)
+            engine.loadSnapshotObject(snapshot)
+            uploadsKey = localUploadsKey
+            // Storage can be unavailable while the snapshot is still usable.
+            const persistedUploads = await loadEncryptedUploadSheets(localUploadsKey).catch(() => [])
+            if (uploadsKey !== localUploadsKey) throw new Error('Workspace session ended')
+            engine.appendSheets(persistedUploads)
             reply(true, {
-              sheets: loaded.sheets,
-              totalRows: loaded.totalRows,
+              sheets: engine.sheets,
+              totalRows: engine.rows.length,
               loadMs: Number((performance.now() - t0).toFixed(1)),
             })
           } finally {
@@ -2217,11 +2220,35 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
           }
           break
         }
-        case 'APPEND_SHEETS': {
-          const { sheets } = req.payload as {
-            sheets: { meta: DatasetSheetMeta; rows: CanonicalTradeRow[] }[]
+        case 'IMPORT_WORKBOOK': {
+          const { fileName, selectedSheetNames } = req.payload as {
+            fileName: string
+            buffer: ArrayBuffer
+            selectedSheetNames: string[]
           }
-          reply(true, engine.appendSheets(sheets))
+          const localUploadsKey = uploadsKey
+          if (!localUploadsKey) throw new Error('Unlock the workspace before importing a workbook')
+          const { parseWorkbook } = await import('@/lib/workbookIngest')
+          const parsed = await parseWorkbook(fileName, req.payload.buffer as ArrayBuffer, selectedSheetNames)
+          req.payload = undefined
+          if (uploadsKey !== localUploadsKey) throw new Error('Workspace session ended')
+          const added = engine.appendSheets(parsed.sheets)
+
+          for (const sheet of added) {
+            try {
+              await saveEncryptedUploadSheet(localUploadsKey, sheet.meta, sheet.rows)
+            } catch {
+              // Import remains available in memory if local storage fails.
+            }
+            if (uploadsKey !== localUploadsKey) throw new Error('Workspace session ended')
+          }
+
+          reply(true, {
+            sheets: engine.sheets,
+            importedSheetIds: parsed.sheets.map((sheet) => sheet.meta.id),
+            addedCount: added.length,
+            totalRows: engine.rows.length,
+          })
           break
         }
         case 'REMOVE_SHEET': {
@@ -2301,11 +2328,6 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
           }
           const bytes = engine.exportCsv(kind, query, level, spec)
           reply(true, bytes, undefined, [bytes.buffer])
-          break
-        }
-        case 'LOCK': {
-          engine.reset()
-          reply(true, { locked: true })
           break
         }
         default:

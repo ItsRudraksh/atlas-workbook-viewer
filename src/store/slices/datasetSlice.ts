@@ -1,8 +1,7 @@
 import type { StateCreator } from 'zustand'
 import type { AtlasStore } from '@/store'
 import type { DatasetSheetMeta, IngestSheetPreview } from '@/types/atlas'
-import { deleteEncryptedUploadSheet, saveEncryptedUploadSheet } from '@/lib/opfs'
-import { getRuntimeUploadsKey } from '@/store/slices/sessionSlice'
+import { deleteEncryptedUploadSheet } from '@/lib/opfs'
 import { ingestRpc, queryRpc } from '@/workers/rpc'
 
 export interface UploadProgress {
@@ -92,33 +91,12 @@ export const createDatasetSlice: StateCreator<AtlasStore, [], [], DatasetSlice> 
 
   commitWorkbook: async (file, selectedSheetNames) => {
     set({
-      uploadProgress: { active: true, stage: 'Parsing selected sheets…', pct: 35, fileName: file.name },
+      uploadProgress: { active: true, stage: 'Importing selected sheets…', pct: 35, fileName: file.name },
     })
     try {
       const buffer = await file.arrayBuffer()
-      const parsed = await ingestRpc.parseWorkbook(file.name, buffer, selectedSheetNames)
-
-      set({
-        uploadProgress: { active: true, stage: 'Indexing trade records…', pct: 70, fileName: file.name },
-      })
-      const appended = await queryRpc.appendSheets(parsed.sheets)
-
-      const uploadsKey = getRuntimeUploadsKey()
-      if (uploadsKey && parsed.sheets.length > 0) {
-        set({
-          uploadProgress: { active: true, stage: 'Encrypting local backup…', pct: 90, fileName: file.name },
-        })
-        for (const s of parsed.sheets) {
-          try {
-            await saveEncryptedUploadSheet(uploadsKey, s.meta, s.rows)
-          } catch {
-            // Non-fatal if browser storage quota exceeded
-          }
-        }
-      }
-
-      const addedIds = parsed.sheets.map((s) => s.meta.id)
-      const mergedActive = Array.from(new Set([...get().activeSheetIds, ...addedIds]))
+      const appended = await queryRpc.importWorkbook(file.name, buffer, selectedSheetNames)
+      const mergedActive = Array.from(new Set([...get().activeSheetIds, ...appended.importedSheetIds]))
 
       set({
         sheets: appended.sheets,
@@ -128,7 +106,7 @@ export const createDatasetSlice: StateCreator<AtlasStore, [], [], DatasetSlice> 
         uploadProgress: { active: false, stage: '', pct: 100, fileName: file.name },
       })
 
-      const skipped = Math.max(0, parsed.sheets.length - appended.addedCount)
+      const skipped = appended.importedSheetIds.length - appended.addedCount
       return {
         added: appended.addedCount,
         skipped,

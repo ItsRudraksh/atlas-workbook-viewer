@@ -4,7 +4,6 @@ import { decodeAccessCode, deriveKeys, zeroizeBytes } from '@/lib/security'
 import {
   loadEncryptedAuditTrail,
   loadEncryptedPortfolioCatalog,
-  loadEncryptedUploadSheets,
   loadEncryptedViews,
 } from '@/lib/opfs'
 import { SARV_PORTFOLIO_CATALOG } from '@/lib/portfolio'
@@ -14,19 +13,13 @@ export type SessionStatus = 'locked' | 'unlocking' | 'ready' | 'error'
 
 // Kept strictly in module memory (never serialized to localStorage or Zustand devtools)
 let runtimeViewsKey: CryptoKey | null = null
-let runtimeUploadsKey: CryptoKey | null = null
 
 export function getRuntimeViewsKey(): CryptoKey | null {
   return runtimeViewsKey
 }
 
-export function getRuntimeUploadsKey(): CryptoKey | null {
-  return runtimeUploadsKey
-}
-
 export function clearRuntimeKeys(): void {
   runtimeViewsKey = null
-  runtimeUploadsKey = null
 }
 
 function broadcastSessionEvent(type: 'LOCKED' | 'UNLOCKED') {
@@ -76,20 +69,6 @@ export const createSessionSlice: StateCreator<AtlasStore, [], [], SessionSlice> 
       const initResult = await queryRpc.initSnapshot(buffer, code)
 
       runtimeViewsKey = derived.viewsKey
-      runtimeUploadsKey = derived.uploadsKey
-
-      // Hydrate locally persisted encrypted uploads, saved views, portfolio catalog & audit trail
-      let allSheets = initResult.sheets
-      try {
-        const persistedUploads = await loadEncryptedUploadSheets(derived.uploadsKey)
-        if (persistedUploads.length > 0) {
-          const appended = await queryRpc.appendSheets(persistedUploads)
-          allSheets = appended.sheets
-        }
-      } catch {
-        // Non-fatal if OPFS/IDB unavailable
-      }
-
       let savedViews = get().savedViews
       try {
         savedViews = await loadEncryptedViews(derived.viewsKey)
@@ -114,12 +93,12 @@ export const createSessionSlice: StateCreator<AtlasStore, [], [], SessionSlice> 
         auditTrail = []
       }
 
-      const activeIds = allSheets.map((s) => s.id)
+      const activeIds = initResult.sheets.map((s) => s.id)
       set({
         status: 'ready',
         error: null,
         lastActivityAt: Date.now(),
-        sheets: allSheets,
+        sheets: initResult.sheets,
         activeSheetIds: activeIds,
         savedViews,
         portfolioCatalog,
@@ -142,7 +121,7 @@ export const createSessionSlice: StateCreator<AtlasStore, [], [], SessionSlice> 
 
   lock: async (reason?: string, broadcast = true) => {
     clearRuntimeKeys()
-    await queryRpc.lock()
+    queryRpc.lock()
     ingestRpc.terminate()
     set({
       status: 'locked',
