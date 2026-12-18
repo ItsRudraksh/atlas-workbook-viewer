@@ -64,10 +64,18 @@ export const BorderBeam = ({
 }: BorderBeamProps) => {
   return (
     <div
-      className="pointer-events-none absolute inset-0 rounded-[inherit] border-(length:--border-beam-width) border-transparent mask-[linear-gradient(transparent,transparent),linear-gradient(#000,#000)] mask-intersect [mask-clip:padding-box,border-box]"
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 rounded-[inherit] motion-reduce:hidden"
       style={
         {
-          "--border-beam-width": `${borderWidth}px`,
+          border: `${borderWidth}px solid transparent`,
+          maskImage: "linear-gradient(#000, #000), linear-gradient(#000, #000)",
+          WebkitMaskImage:
+            "linear-gradient(#000, #000), linear-gradient(#000, #000)",
+          maskClip: "padding-box, border-box",
+          WebkitMaskClip: "padding-box, border-box",
+          maskComposite: "exclude",
+          WebkitMaskComposite: "xor",
         } as React.CSSProperties
       }
     >
@@ -75,7 +83,7 @@ export const BorderBeam = ({
         className={cn(
           "absolute aspect-square",
           "bg-linear-to-l from-(--color-from) via-(--color-to) to-transparent",
-          className
+          className,
         )}
         style={
           {
@@ -101,5 +109,5 @@ export const BorderBeam = ({
         }}
       />
     </div>
-  )
+  );
 }
