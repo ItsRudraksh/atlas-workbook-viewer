@@ -8,7 +8,7 @@ import hashlib
 import json
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -297,7 +297,7 @@ def process_workbook(path: Path) -> list[dict[str, Any]]:
                 "rows": len(compact_rows),
                 "dateMin": date_min,
                 "dateMax": date_max,
-                "importedAt": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "importedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "sourceType": "snapshot",
                 "warnings": [],
             },
@@ -309,6 +309,10 @@ def process_workbook(path: Path) -> list[dict[str, Any]]:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     if len(sys.argv) < 2:
         raise ValueError("Usage: pack_workbooks.py <file1.xlsx> [file2.xlsx ...]")
     if sys.stdout.isatty():

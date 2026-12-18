@@ -27,7 +27,7 @@ async function main() {
   const scriptPath = path.resolve(__dirname, 'pack_workbooks.py')
 
   // Stream Python stdout directly through gzip so 1M+ row workbooks never hit spawnSync maxBuffer
-  const proc = spawn(pyCmd, [scriptPath, ...workbooks], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const proc = spawn(pyCmd, [scriptPath, ...workbooks], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' } })
   const stderrChunks = []
   proc.stderr.on('data', (chunk) => stderrChunks.push(chunk))
 
