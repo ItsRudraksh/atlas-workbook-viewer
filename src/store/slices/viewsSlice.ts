@@ -1,8 +1,7 @@
 import type { StateCreator } from 'zustand'
 import type { AtlasStore } from '@/store'
 import type { SavedView } from '@/types/atlas'
-import { saveEncryptedViews } from '@/lib/opfs'
-import { getRuntimeViewsKey } from '@/store/slices/sessionSlice'
+import { atlasApi } from '@/lib/atlasApi'
 
 export interface ViewsSlice {
   savedViews: SavedView[]
@@ -16,26 +15,16 @@ export const createViewsSlice: StateCreator<AtlasStore, [], [], ViewsSlice> = (s
 
   saveCurrentView: async (name: string) => {
     const trimmed = name.trim() || 'Untitled View'
-    const newView: SavedView = {
-      id: `view_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    const payload = {
       name: trimmed,
-      createdAt: new Date().toISOString(),
       view: get().view,
       query: structuredClone(get().query),
     }
 
-    const next = [newView, ...get().savedViews]
+    const created = await atlasApi.createView(payload)
+    const next = [created, ...get().savedViews.filter((v) => v.id !== created.id)]
     set({ savedViews: next })
-
-    const key = getRuntimeViewsKey()
-    if (key) {
-      try {
-        await saveEncryptedViews(key, next)
-      } catch {
-        // Non-fatal
-      }
-    }
-    return newView
+    return created
   },
 
   applySavedView: (id: string) => {
@@ -54,16 +43,8 @@ export const createViewsSlice: StateCreator<AtlasStore, [], [], ViewsSlice> = (s
   },
 
   deleteSavedView: async (id: string) => {
+    await atlasApi.deleteView(id)
     const next = get().savedViews.filter((v) => v.id !== id)
     set({ savedViews: next })
-
-    const key = getRuntimeViewsKey()
-    if (key) {
-      try {
-        await saveEncryptedViews(key, next)
-      } catch {
-        // Non-fatal
-      }
-    }
   },
 })

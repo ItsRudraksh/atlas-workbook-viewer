@@ -1,12 +1,8 @@
 import type { StateCreator } from 'zustand'
 import type { AtlasStore } from '@/store'
 import type { PortfolioProduct, TimeGrain } from '@/types/atlas'
+import { atlasApi } from '@/lib/atlasApi'
 import { DEFAULT_BENCHMARK_COMPETITORS, SARV_PORTFOLIO_CATALOG } from '@/lib/portfolio'
-import {
-  deleteEncryptedPortfolioCatalog,
-  saveEncryptedPortfolioCatalog,
-} from '@/lib/opfs'
-import { getRuntimeViewsKey } from '@/store/slices/sessionSlice'
 
 export interface PortfolioSlice {
   portfolioCatalog: PortfolioProduct[]
@@ -17,16 +13,6 @@ export interface PortfolioSlice {
   setSelectedCompetitors: (names: string[]) => void
   overviewGrain: TimeGrain
   setOverviewGrain: (g: TimeGrain) => void
-}
-
-async function persistCatalog(catalog: PortfolioProduct[]): Promise<void> {
-  const key = getRuntimeViewsKey()
-  if (!key) return
-  try {
-    await saveEncryptedPortfolioCatalog(key, catalog)
-  } catch {
-    // Non-fatal if OPFS/IndexedDB is unavailable
-  }
 }
 
 export const createPortfolioSlice: StateCreator<AtlasStore, [], [], PortfolioSlice> = (set, get) => ({
@@ -43,8 +29,8 @@ export const createPortfolioSlice: StateCreator<AtlasStore, [], [], PortfolioSli
     const next = get().portfolioCatalog.map((p) =>
       p.id === productId ? { ...p, aliases: cleaned } : p,
     )
-    set({ portfolioCatalog: next })
-    await persistCatalog(next)
+    const saved = await atlasApi.savePortfolioCatalog(next)
+    set({ portfolioCatalog: Array.isArray(saved) && saved.length > 0 ? saved : next })
   },
 
   addPortfolioProduct: async (product: PortfolioProduct) => {
@@ -63,18 +49,14 @@ export const createPortfolioSlice: StateCreator<AtlasStore, [], [], PortfolioSli
       existingIdx >= 0
         ? get().portfolioCatalog.map((p, idx) => (idx === existingIdx ? normalized : p))
         : [...get().portfolioCatalog, normalized]
-    set({ portfolioCatalog: next })
-    await persistCatalog(next)
+    const saved = await atlasApi.savePortfolioCatalog(next)
+    set({ portfolioCatalog: Array.isArray(saved) && saved.length > 0 ? saved : next })
   },
 
   resetPortfolioCatalog: async () => {
     const fresh = [...SARV_PORTFOLIO_CATALOG]
-    set({ portfolioCatalog: fresh })
-    try {
-      await deleteEncryptedPortfolioCatalog()
-    } catch {
-      // Non-fatal
-    }
+    const saved = await atlasApi.savePortfolioCatalog(fresh)
+    set({ portfolioCatalog: Array.isArray(saved) && saved.length > 0 ? saved : fresh })
   },
 
   selectedCompetitors: [...DEFAULT_BENCHMARK_COMPETITORS],

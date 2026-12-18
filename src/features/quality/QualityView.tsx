@@ -69,8 +69,9 @@ const STATUS_META: Record<
 export function QualityView() {
   const [activeTab, setActiveTab] = React.useState<'audit' | 'reconcile'>('audit')
   const reconciliationResult = useAtlasStore((s) => s.reconciliationResult)
-  const featureTier = useAtlasStore((s) => s.featureTier)
-  const flags = getFeatureFlags(featureTier)
+  const features = useAtlasStore((s) => s.features)
+  const user = useAtlasStore((s) => s.user)
+  const flags = getFeatureFlags(features, user)
 
   if (!flags.reconciliation) {
     return (

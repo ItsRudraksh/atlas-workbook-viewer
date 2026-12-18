@@ -19,7 +19,6 @@ export type CurrencyDisplayMode = 'INR' | 'USD'
 
 const LS_THEME_KEY = 'atlas_ui_theme'
 const LS_CURRENCY_KEY = 'atlas_ui_currency'
-const LS_FEATURE_TIER_KEY = 'atlas_feature_tier'
 
 export const DEFAULT_VISIBLE_COLUMNS: (keyof CanonicalTradeRow)[] = [
   'date',
@@ -51,13 +50,6 @@ function readStoredCurrency(): CurrencyDisplayMode {
   return 'INR'
 }
 
-function readStoredFeatureTier(): FeatureTier {
-  if (typeof localStorage === 'undefined') return DEFAULT_FEATURE_TIER
-  const raw = localStorage.getItem(LS_FEATURE_TIER_KEY)
-  if (raw === null) return DEFAULT_FEATURE_TIER
-  return normalizeFeatureTier(raw)
-}
-
 export interface UiSlice {
   view: AppView
   directoryMode: DirectoryMode
@@ -65,6 +57,7 @@ export interface UiSlice {
   drawer: DrawerId
   selectedRowId: number | null
   commandPaletteOpen: boolean
+  changePasswordOpen: boolean
   visibleColumns: (keyof CanonicalTradeRow)[]
   currencyMode: CurrencyDisplayMode
   featureTier: FeatureTier
@@ -74,6 +67,7 @@ export interface UiSlice {
   setDrawer: (drawer: DrawerId) => void
   setSelectedRowId: (id: number | null) => void
   setCommandPaletteOpen: (open: boolean) => void
+  setChangePasswordOpen: (open: boolean) => void
   toggleColumn: (col: keyof CanonicalTradeRow) => void
   resetColumns: () => void
   setCurrencyMode: (mode: CurrencyDisplayMode) => void
@@ -87,13 +81,14 @@ export const createUiSlice: StateCreator<AtlasStore, [], [], UiSlice> = (set, ge
   drawer: null,
   selectedRowId: null,
   commandPaletteOpen: false,
+  changePasswordOpen: false,
   visibleColumns: [...DEFAULT_VISIBLE_COLUMNS],
   currencyMode: readStoredCurrency(),
-  featureTier: readStoredFeatureTier(),
+  featureTier: DEFAULT_FEATURE_TIER,
 
   setView: (view) => {
-    const tier = get().featureTier
-    set({ view: isViewAllowed(view, tier) ? view : 'directory' })
+    const allowed = isViewAllowed(view, get().features, get().user)
+    set({ view: allowed ? view : 'directory' })
   },
 
   setDirectoryMode: (directoryMode) => set({ directoryMode }),
@@ -110,8 +105,8 @@ export const createUiSlice: StateCreator<AtlasStore, [], [], UiSlice> = (set, ge
   },
 
   setDrawer: (drawer) => {
-    const tier = get().featureTier
-    set({ drawer: isDrawerAllowed(drawer, tier) ? drawer : null })
+    const allowed = isDrawerAllowed(drawer, get().features, get().user)
+    set({ drawer: allowed ? drawer : null })
   },
 
   setSelectedRowId: (selectedRowId) => {
@@ -124,6 +119,10 @@ export const createUiSlice: StateCreator<AtlasStore, [], [], UiSlice> = (set, ge
   setCommandPaletteOpen: (commandPaletteOpen) => {
     const tier = get().featureTier
     set({ commandPaletteOpen: tier >= 1 ? commandPaletteOpen : false })
+  },
+
+  setChangePasswordOpen: (changePasswordOpen) => {
+    set({ changePasswordOpen })
   },
 
   toggleColumn: (col) => {
@@ -149,19 +148,13 @@ export const createUiSlice: StateCreator<AtlasStore, [], [], UiSlice> = (set, ge
 
   setFeatureTier: (rawTier) => {
     const tier = normalizeFeatureTier(rawTier)
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem(LS_FEATURE_TIER_KEY, String(tier))
-      } catch {
-        // Ignore
-      }
-    }
     const currView = get().view
     const currDrawer = get().drawer
+    const user = get().user
     set({
       featureTier: tier,
-      view: isViewAllowed(currView, tier) ? currView : 'directory',
-      drawer: isDrawerAllowed(currDrawer, tier) ? currDrawer : null,
+      view: isViewAllowed(currView, tier, user) ? currView : 'directory',
+      drawer: isDrawerAllowed(currDrawer, tier, user) ? currDrawer : null,
       commandPaletteOpen: tier >= 1 ? get().commandPaletteOpen : false,
     })
   },

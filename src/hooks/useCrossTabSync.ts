@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useAtlasStore } from '@/store'
 
 /**
- * Synchronizes session lock state across tabs via BroadcastChannel('atlas-session-v1')
+ * Synchronizes session lock state across tabs via BroadcastChannel('atlas-session-v4')
  * and enforces wall-clock idle auto-lock (including on visibilitychange wakeups, F-05).
  */
 export function useCrossTabSync(): void {
@@ -14,7 +14,7 @@ export function useCrossTabSync(): void {
   // Cross-tab lock listener
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return
-    const channel = new BroadcastChannel('atlas-session-v1')
+    const channel = new BroadcastChannel('atlas-session-v4')
 
     const onMessage = (ev: MessageEvent<{ type?: string }>) => {
       if (ev.data?.type === 'LOCKED' && useAtlasStore.getState().status === 'ready') {

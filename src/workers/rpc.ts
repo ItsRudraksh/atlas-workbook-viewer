@@ -1,10 +1,8 @@
 import type {
   CanonicalTradeRow,
   CompetitorBenchmarkResult,
-  DatasetSheetMeta,
   DirectoryResult,
   ExplorerPageResult,
-  IngestSheetPreview,
   NetworkResult,
   OverviewResult,
   PivotResult,
@@ -15,224 +13,123 @@ import type {
   QueryState,
   TimeGrain,
 } from '@/types/atlas'
+import { atlasApi } from '@/lib/atlasApi'
 
-interface PendingCall {
-  resolve: (val: unknown) => void
-  reject: (err: Error) => void
+interface RowLocator {
+  workbookId: string
+  rowIdx: number
 }
 
-class WorkerRpcClient {
-  private worker: Worker | null = null
-  private pending = new Map<number, PendingCall>()
-  private nextId = 1
-  private factory: () => Worker
+const MAX_ROW_CACHE = 5000
+const rowLocatorCache = new Map<number, RowLocator>()
 
-  constructor(factory: () => Worker) {
-    this.factory = factory
+function rememberRows(rows: CanonicalTradeRow[]): void {
+  if (rowLocatorCache.size > MAX_ROW_CACHE) {
+    rowLocatorCache.clear()
   }
-
-  private ensureWorker(): Worker {
-    if (!this.worker) {
-      this.worker = this.factory()
-      this.worker.addEventListener('message', (ev: MessageEvent<{ id: number; ok: boolean; result?: unknown; error?: string }>) => {
-        const msg = ev.data
-        if (!msg || typeof msg.id !== 'number') return
-        const entry = this.pending.get(msg.id)
-        if (!entry) return
-        this.pending.delete(msg.id)
-        if (msg.ok) {
-          entry.resolve(msg.result)
-        } else {
-          entry.reject(new Error(msg.error || 'Worker RPC failed'))
-        }
-      })
-      this.worker.addEventListener('error', (err) => {
-        const error = new Error(err.message || 'Worker crashed')
-        for (const [, p] of this.pending) p.reject(error)
-        this.pending.clear()
+  for (const r of rows) {
+    if (typeof r.id === 'number') {
+      rowLocatorCache.set(r.id, {
+        workbookId: r.sheetId || 'default',
+        rowIdx: typeof r.sourceRow === 'number' && r.sourceRow > 0 ? r.sourceRow : r.id,
       })
     }
-    return this.worker
-  }
-
-  call<T>(type: string, payload?: unknown, transfer?: Transferable[], signal?: AbortSignal): Promise<T> {
-    if (signal?.aborted) {
-      return Promise.reject(new DOMException('Request aborted', 'AbortError'))
-    }
-    const w = this.ensureWorker()
-    const id = this.nextId++
-
-    return new Promise<T>((resolve, reject) => {
-      const onAbort = () => {
-        this.pending.delete(id)
-        reject(new DOMException('Request aborted', 'AbortError'))
-      }
-
-      if (signal) {
-        signal.addEventListener('abort', onAbort, { once: true })
-      }
-
-      this.pending.set(id, {
-        resolve: (val) => {
-          if (signal) signal.removeEventListener('abort', onAbort)
-          resolve(val as T)
-        },
-        reject: (err) => {
-          if (signal) signal.removeEventListener('abort', onAbort)
-          reject(err)
-        },
-      })
-
-      if (transfer && transfer.length > 0) {
-        w.postMessage({ id, type, payload }, transfer)
-      } else {
-        w.postMessage({ id, type, payload })
-      }
-    })
-  }
-
-  terminate(): void {
-    if (this.worker) {
-      this.worker.terminate()
-      this.worker = null
-    }
-    const err = new Error('Worker terminated')
-    for (const [, p] of this.pending) p.reject(err)
-    this.pending.clear()
   }
 }
 
-const queryClient = new WorkerRpcClient(
-  () => new Worker(new URL('./query.worker.ts', import.meta.url), { type: 'module' }),
-)
-
-const ingestClient = new WorkerRpcClient(
-  () => new Worker(new URL('./ingest.worker.ts', import.meta.url), { type: 'module' }),
-)
+export function clearRowLocatorCache(): void {
+  rowLocatorCache.clear()
+}
 
 export const queryRpc = {
-  initSnapshot(buffer: ArrayBuffer, code: string) {
-    return queryClient.call<{ sheets: DatasetSheetMeta[]; totalRows: number; loadMs: number }>(
-      'INIT_SNAPSHOT',
-      { buffer, code },
-      [buffer],
-    )
-  },
-
-  importWorkbook(fileName: string, buffer: ArrayBuffer, selectedSheetNames: string[]) {
-    return queryClient.call<{
-      sheets: DatasetSheetMeta[]
-      importedSheetIds: string[]
-      addedCount: number
-      totalRows: number
-    }>(
-      'IMPORT_WORKBOOK',
-      { fileName, buffer, selectedSheetNames },
-      [buffer],
-    )
-  },
-
-  removeSheet(sheetId: string) {
-    return queryClient.call<{ sheets: DatasetSheetMeta[]; totalRows: number }>(
-      'REMOVE_SHEET',
-      { sheetId },
-    )
-  },
-
   queryDirectory(
     query: QueryState,
     level?: 'country' | 'buyer' | 'supplier',
     signal?: AbortSignal,
-  ) {
-    return queryClient.call<DirectoryResult>('QUERY_DIRECTORY', { query, level }, undefined, signal)
+  ): Promise<DirectoryResult> {
+    return atlasApi.queryDirectory(query, level, signal)
   },
 
-  queryNetwork(query: QueryState, mode: 'companies' | 'states', signal?: AbortSignal) {
-    return queryClient.call<NetworkResult>('QUERY_NETWORK', { query, mode }, undefined, signal)
+  queryNetwork(
+    query: QueryState,
+    mode: 'companies' | 'states',
+    signal?: AbortSignal,
+  ): Promise<NetworkResult> {
+    return atlasApi.queryNetwork(query, mode, signal)
   },
 
-  queryExplorer(
+  async queryExplorer(
     query: QueryState,
     offset: number,
     limit: number,
     sortField: keyof CanonicalTradeRow,
     sortDesc: boolean,
     signal?: AbortSignal,
-  ) {
-    return queryClient.call<ExplorerPageResult>(
-      'QUERY_EXPLORER',
-      { query, offset, limit, sortField, sortDesc },
-      undefined,
-      signal,
-    )
+  ): Promise<ExplorerPageResult> {
+    const res = await atlasApi.queryExplorer(query, offset, limit, sortField, sortDesc, signal)
+    if (res?.rows) rememberRows(res.rows)
+    return res
   },
 
-  queryOverview(query: QueryState, grain: TimeGrain = 'month', signal?: AbortSignal) {
-    return queryClient.call<OverviewResult>('QUERY_OVERVIEW', { query, grain }, undefined, signal)
+  queryOverview(
+    query: QueryState,
+    grain: TimeGrain = 'month',
+    signal?: AbortSignal,
+  ): Promise<OverviewResult> {
+    return atlasApi.queryOverview(query, grain, signal)
   },
 
-  queryPivot(query: QueryState, spec: PivotSpec, signal?: AbortSignal) {
-    return queryClient.call<PivotResult>('QUERY_PIVOT', { query, spec }, undefined, signal)
+  queryPivot(
+    query: QueryState,
+    spec: PivotSpec,
+    signal?: AbortSignal,
+  ): Promise<PivotResult> {
+    return atlasApi.queryPivot(query, spec, signal)
   },
 
-  queryQuality(query: QueryState, signal?: AbortSignal) {
-    return queryClient.call<QualityResult>('QUERY_QUALITY', { query }, undefined, signal)
+  queryQuality(query: QueryState, signal?: AbortSignal): Promise<QualityResult> {
+    return atlasApi.queryQuality(query, signal)
   },
 
   queryPortfolio(
     query: QueryState,
     catalog: PortfolioProduct[],
     signal?: AbortSignal,
-  ) {
-    return queryClient.call<PortfolioResult>(
-      'QUERY_PORTFOLIO',
-      { query, catalog },
-      undefined,
-      signal,
-    )
+  ): Promise<PortfolioResult> {
+    return atlasApi.queryPortfolio(query, catalog, signal)
   },
 
   queryCompetitors(
     query: QueryState,
     competitorNames?: string[],
     signal?: AbortSignal,
-  ) {
-    return queryClient.call<CompetitorBenchmarkResult>(
-      'QUERY_COMPETITORS',
-      { query, competitorNames },
-      undefined,
-      signal,
-    )
+  ): Promise<CompetitorBenchmarkResult> {
+    return atlasApi.queryCompetitors(query, competitorNames, signal)
   },
 
-  getRow(rowId: number, signal?: AbortSignal) {
-    return queryClient.call<CanonicalTradeRow | null>('GET_ROW', { rowId }, undefined, signal)
+  async getRow(
+    rowId: number,
+    signal?: AbortSignal,
+    fallbackWorkbookId?: string,
+  ): Promise<CanonicalTradeRow | null> {
+    const cached = rowLocatorCache.get(rowId)
+    const workbookId = cached?.workbookId || fallbackWorkbookId || 'default'
+    const rowIdx = cached?.rowIdx ?? rowId
+    return atlasApi.getRowDetail(workbookId, rowIdx, signal)
   },
 
-  exportCsv(
+  async exportCsv(
     kind: 'filtered' | 'all' | 'directory' | 'pivot',
     query: QueryState,
     level?: 'country' | 'buyer' | 'supplier',
     spec?: PivotSpec,
-  ) {
-    return queryClient.call<Uint8Array>('EXPORT_CSV', { kind, query, level, spec })
+  ): Promise<Uint8Array> {
+    const blob = await atlasApi.exportCsvBlob({ kind, query, level, spec })
+    const ab = await blob.arrayBuffer()
+    return new Uint8Array(ab)
   },
 
-  lock() {
-    queryClient.terminate()
-  },
-}
-
-export const ingestRpc = {
-  previewWorkbook(fileName: string, buffer: ArrayBuffer, existingFingerprints: string[] = []) {
-    return ingestClient.call<{
-      previews: IngestSheetPreview[]
-      warnings: string[]
-      fileHash: string
-    }>('PREVIEW_WORKBOOK', { fileName, buffer, existingFingerprints }, [buffer])
-  },
-
-  terminate() {
-    ingestClient.terminate()
+  async lock(): Promise<void> {
+    clearRowLocatorCache()
   },
 }

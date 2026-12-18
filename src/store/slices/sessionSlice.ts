@@ -1,31 +1,31 @@
 import type { StateCreator } from 'zustand'
 import type { AtlasStore } from '@/store'
-import { decodeAccessCode, deriveKeys, zeroizeBytes } from '@/lib/security'
+import type {
+  AuditLogItem,
+  AuditTrailEntry,
+  AuthUser,
+  FeatureFlagConfig,
+  PortfolioProduct,
+  SavedView,
+  ServerWorkbook,
+} from '@/types/atlas'
+import { atlasApi } from '@/lib/atlasApi'
 import {
-  loadEncryptedAuditTrail,
-  loadEncryptedPortfolioCatalog,
-  loadEncryptedViews,
-} from '@/lib/opfs'
+  DEFAULT_FEATURE_FLAG_CONFIG,
+  isDrawerAllowed,
+  isViewAllowed,
+  tierIdToNumber,
+} from '@/lib/featureTier'
 import { SARV_PORTFOLIO_CATALOG } from '@/lib/portfolio'
-import { ingestRpc, queryRpc } from '@/workers/rpc'
+import { mapWorkbooksToSheets } from '@/store/slices/datasetSlice'
+import { clearRowLocatorCache } from '@/workers/rpc'
 
-export type SessionStatus = 'locked' | 'unlocking' | 'ready' | 'error'
-
-// Kept strictly in module memory (never serialized to localStorage or Zustand devtools)
-let runtimeViewsKey: CryptoKey | null = null
-
-export function getRuntimeViewsKey(): CryptoKey | null {
-  return runtimeViewsKey
-}
-
-export function clearRuntimeKeys(): void {
-  runtimeViewsKey = null
-}
+export type SessionStatus = 'checking' | 'locked' | 'unlocking' | 'ready' | 'error'
 
 function broadcastSessionEvent(type: 'LOCKED' | 'UNLOCKED') {
   if (typeof BroadcastChannel !== 'undefined') {
     try {
-      const ch = new BroadcastChannel('atlas-session-v1')
+      const ch = new BroadcastChannel('atlas-session-v4')
       ch.postMessage({ type, at: Date.now() })
       ch.close()
     } catch {
@@ -34,98 +34,169 @@ function broadcastSessionEvent(type: 'LOCKED' | 'UNLOCKED') {
   }
 }
 
+function normalizeAuditItems(items: AuditLogItem[], fallbackQuery: AtlasStore['query']): AuditTrailEntry[] {
+  return items.map((item) => ({
+    id: item.id,
+    timestamp: item.timestamp,
+    action: (item.action as AuditTrailEntry['action']) || 'query',
+    label: item.actorName ? `${item.label} · ${item.actorName}` : item.label,
+    activeSheetIds: item.activeSheetIds ?? [],
+    activeSheetNames: item.activeSheetNames ?? [],
+    matchedRows: item.matchedRows ?? 0,
+    excludedDuplicates: item.excludedDuplicates ?? false,
+    outlierRowsTrimmed: item.outlierRowsTrimmed ?? 0,
+    totalKg: item.totalKg ?? 0,
+    totalInr: item.totalInr ?? '0',
+    totalUsd: item.totalUsd ?? '0',
+    queryHash: item.queryHash ?? '',
+    querySnapshot: item.querySnapshot ?? fallbackQuery,
+  }))
+}
+
 export interface SessionSlice {
   status: SessionStatus
+  user: AuthUser | null
+  features: FeatureFlagConfig
   error: string | null
   idleMinutes: number
   lastActivityAt: number
-  unlock: (code: string) => Promise<void>
+  bootstrapSession: () => Promise<void>
+  login: (identifier: string, password: string) => Promise<void>
+  logout: (reason?: string, broadcast?: boolean) => Promise<void>
   lock: (reason?: string, broadcast?: boolean) => Promise<void>
+  setFeatures: (features: FeatureFlagConfig) => void
   touchActivity: () => void
 }
 
+async function hydrateAuthenticatedWorkspace(
+  user: AuthUser,
+  features: FeatureFlagConfig,
+  set: (partial: Partial<AtlasStore>) => void,
+  get: () => AtlasStore,
+): Promise<void> {
+  const [workbooksRes, viewsRes, catalogRes, auditRes] = await Promise.allSettled([
+    atlasApi.listWorkbooks(),
+    atlasApi.listViews(),
+    atlasApi.getPortfolioCatalog(),
+    atlasApi.listAudit(),
+  ])
+
+  const workbooks: ServerWorkbook[] =
+    workbooksRes.status === 'fulfilled' && Array.isArray(workbooksRes.value)
+      ? workbooksRes.value
+      : []
+
+  const sheets = mapWorkbooksToSheets(workbooks)
+  const activeIds = workbooks.filter((wb) => wb.active).map((wb) => wb.id)
+
+  const savedViews: SavedView[] =
+    viewsRes.status === 'fulfilled' && Array.isArray(viewsRes.value)
+      ? viewsRes.value
+      : []
+
+  const portfolioCatalog: PortfolioProduct[] =
+    catalogRes.status === 'fulfilled' &&
+    Array.isArray(catalogRes.value) &&
+    catalogRes.value.length > 0
+      ? catalogRes.value
+      : [...SARV_PORTFOLIO_CATALOG]
+
+  const currentQuery = get().query
+  const auditTrail: AuditTrailEntry[] =
+    auditRes.status === 'fulfilled' && Array.isArray(auditRes.value)
+      ? normalizeAuditItems(auditRes.value, currentQuery)
+      : []
+
+  const mergedFeatures = features ?? DEFAULT_FEATURE_FLAG_CONFIG
+  const tier = tierIdToNumber(mergedFeatures.maxTier)
+  const currView = get().view
+  const currDrawer = get().drawer
+
+  set({
+    status: 'ready',
+    user,
+    features: mergedFeatures,
+    featureTier: tier,
+    error: null,
+    lastActivityAt: Date.now(),
+    workbooks,
+    sheets,
+    activeSheetIds: activeIds,
+    savedViews,
+    portfolioCatalog,
+    auditTrail,
+    view: isViewAllowed(currView, mergedFeatures, user) ? currView : 'directory',
+    drawer: isDrawerAllowed(currDrawer, mergedFeatures, user) ? currDrawer : null,
+    query: {
+      ...currentQuery,
+      activeSheetIds: activeIds,
+    },
+  })
+}
+
 export const createSessionSlice: StateCreator<AtlasStore, [], [], SessionSlice> = (set, get) => ({
-  status: 'locked',
+  status: 'checking',
+  user: null,
+  features: { ...DEFAULT_FEATURE_FLAG_CONFIG },
   error: null,
-  idleMinutes: 30,
+  idleMinutes: 60,
   lastActivityAt: Date.now(),
 
-  unlock: async (code: string) => {
-    set({ status: 'unlocking', error: null })
-    let masterBytes: Uint8Array | null = null
+  bootstrapSession: async () => {
+    set({ status: 'checking', error: null })
     try {
-      // Validate code locally first before fetching snapshot
-      masterBytes = decodeAccessCode(code)
-      const derived = await deriveKeys(masterBytes)
-      zeroizeBytes(masterBytes)
-      masterBytes = null
-
-      const res = await fetch('/snapshot.bin', { cache: 'no-store' })
-      if (!res.ok) {
-        throw new Error(`Failed to fetch encrypted snapshot (HTTP ${res.status})`)
+      const me = await atlasApi.getAuthMe()
+      const features = me.features ?? { ...DEFAULT_FEATURE_FLAG_CONFIG }
+      if (me.authenticated && me.user) {
+        await hydrateAuthenticatedWorkspace(me.user, features, set, get)
+      } else {
+        set({
+          status: 'locked',
+          user: null,
+          features,
+          featureTier: tierIdToNumber(features.maxTier),
+          error: null,
+        })
       }
-      const buffer = await res.arrayBuffer()
-
-      const initResult = await queryRpc.initSnapshot(buffer, code)
-
-      runtimeViewsKey = derived.viewsKey
-      let savedViews = get().savedViews
-      try {
-        savedViews = await loadEncryptedViews(derived.viewsKey)
-      } catch {
-        savedViews = []
-      }
-
-      let portfolioCatalog = [...SARV_PORTFOLIO_CATALOG]
-      try {
-        const persistedCatalog = await loadEncryptedPortfolioCatalog(derived.viewsKey)
-        if (persistedCatalog && persistedCatalog.length > 0) {
-          portfolioCatalog = persistedCatalog
-        }
-      } catch {
-        portfolioCatalog = [...SARV_PORTFOLIO_CATALOG]
-      }
-
-      let auditTrail = get().auditTrail
-      try {
-        auditTrail = await loadEncryptedAuditTrail(derived.viewsKey)
-      } catch {
-        auditTrail = []
-      }
-
-      const activeIds = initResult.sheets.map((s) => s.id)
+    } catch {
       set({
-        status: 'ready',
+        status: 'locked',
+        user: null,
         error: null,
-        lastActivityAt: Date.now(),
-        sheets: initResult.sheets,
-        activeSheetIds: activeIds,
-        savedViews,
-        portfolioCatalog,
-        auditTrail,
-        query: {
-          ...get().query,
-          activeSheetIds: activeIds,
-        },
       })
+    }
+  },
 
+  login: async (identifier: string, password: string) => {
+    set({ status: 'unlocking', error: null })
+    try {
+      const res = await atlasApi.login(identifier.trim(), password)
+      if (!res.authenticated || !res.user) {
+        throw new Error('Authentication failed. Please check your credentials.')
+      }
+      const features = res.features ?? { ...DEFAULT_FEATURE_FLAG_CONFIG }
+      await hydrateAuthenticatedWorkspace(res.user, features, set, get)
       broadcastSessionEvent('UNLOCKED')
     } catch (err) {
-      if (masterBytes) zeroizeBytes(masterBytes)
-      clearRuntimeKeys()
-      const message = err instanceof Error ? err.message : 'Failed to unlock Atlas workspace'
-      set({ status: 'error', error: message })
+      const message =
+        err instanceof Error ? err.message : 'Unable to sign in to Atlas Platform.'
+      set({ status: 'error', user: null, error: message })
       throw err
     }
   },
 
-  lock: async (reason?: string, broadcast = true) => {
-    clearRuntimeKeys()
-    queryRpc.lock()
-    ingestRpc.terminate()
+  logout: async (reason?: string, broadcast = true) => {
+    clearRowLocatorCache()
+    try {
+      await atlasApi.logout()
+    } catch {
+      // Proceed with local session teardown even if server session already expired
+    }
     set({
       status: 'locked',
+      user: null,
       error: reason ?? null,
+      workbooks: [],
       sheets: [],
       activeSheetIds: [],
       savedViews: [],
@@ -144,6 +215,24 @@ export const createSessionSlice: StateCreator<AtlasStore, [], [], SessionSlice> 
     if (broadcast) {
       broadcastSessionEvent('LOCKED')
     }
+  },
+
+  lock: async (reason?: string, broadcast = true) => {
+    await get().logout(reason, broadcast)
+  },
+
+  setFeatures: (features: FeatureFlagConfig) => {
+    const tier = tierIdToNumber(features.maxTier)
+    const user = get().user
+    const currView = get().view
+    const currDrawer = get().drawer
+    set({
+      features,
+      featureTier: tier,
+      view: isViewAllowed(currView, features, user) ? currView : 'directory',
+      drawer: isDrawerAllowed(currDrawer, features, user) ? currDrawer : null,
+      commandPaletteOpen: tier >= 1 ? get().commandPaletteOpen : false,
+    })
   },
 
   touchActivity: () => {

@@ -18,7 +18,7 @@ import { useAtlasStore } from '@/store'
 import { useRowDetail } from '@/hooks/useWorkerQuery'
 import { useFormatters } from '@/hooks/useFormatters'
 import { cn } from '@/lib/format'
-import { getFeatureFlags } from '@/lib/featureTier'
+import { getFeatureFlags, isAdminRole, isSuperAdmin } from '@/lib/featureTier'
 import type {
   AuditTrailEntry,
   CanonicalTradeRow,
@@ -50,6 +50,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { CountryFlag } from '@/components/ui/CountryFlag'
 import { UploadDrawer } from '@/features/ingest/UploadDrawer'
 import { LibraryDrawer } from '@/features/library/LibraryDrawer'
+import { AccessControlDrawer } from '@/components/admin/AccessControlDrawer'
+import { FeatureGatesDrawer } from '@/components/admin/FeatureGatesDrawer'
 
 const FILTER_FIELDS: { value: keyof CanonicalTradeRow; label: string }[] = [
   { value: 'productDesc', label: 'Product Description' },
@@ -108,8 +110,11 @@ const ALL_COLUMNS: { key: keyof CanonicalTradeRow; label: string }[] = [
 
 export function DrawerHost() {
   const drawer = useAtlasStore((s) => s.drawer)
-  const featureTier = useAtlasStore((s) => s.featureTier)
-  const flags = getFeatureFlags(featureTier)
+  const features = useAtlasStore((s) => s.features)
+  const user = useAtlasStore((s) => s.user)
+  const flags = getFeatureFlags(features, user)
+  const canManageUsers = isAdminRole(user)
+  const canManageFeatures = isSuperAdmin(user)
   const setDrawer = useAtlasStore((s) => s.setDrawer)
 
   const close = (open: boolean) => {
@@ -123,9 +128,11 @@ export function DrawerHost() {
       <RowDetailDrawer open={drawer === 'row'} onOpenChange={close} />
       {flags.library && <LibraryDrawer open={drawer === 'library'} onOpenChange={close} />}
       {flags.upload && <UploadDrawer open={drawer === 'upload'} onOpenChange={close} />}
-      <ExportDrawer open={drawer === 'export'} onOpenChange={close} />
+      {flags.exports && <ExportDrawer open={drawer === 'export'} onOpenChange={close} />}
       {flags.auditTrail && <AuditTrailDrawer open={drawer === 'audit'} onOpenChange={close} />}
       {flags.savedViews && <ViewsDrawer open={drawer === 'views'} onOpenChange={close} />}
+      {canManageUsers && <AccessControlDrawer open={drawer === 'access'} onOpenChange={close} />}
+      {canManageFeatures && <FeatureGatesDrawer open={drawer === 'features'} onOpenChange={close} />}
       <HelpDrawer open={drawer === 'help'} onOpenChange={close} />
     </>
   )
@@ -607,8 +614,9 @@ function ExportDrawer({
   const exportDirectoryCsv = useAtlasStore((s) => s.exportDirectoryCsv)
   const exportPivotCsv = useAtlasStore((s) => s.exportPivotCsv)
   const generateExecutiveReport = useAtlasStore((s) => s.generateExecutiveReport)
-  const featureTier = useAtlasStore((s) => s.featureTier)
-  const flags = getFeatureFlags(featureTier)
+  const features = useAtlasStore((s) => s.features)
+  const user = useAtlasStore((s) => s.user)
+  const flags = getFeatureFlags(features, user)
 
   const defaultTitle = React.useMemo(() => {
     if (query.q.trim()) return `Atlas Brief — ${query.q.trim()}`

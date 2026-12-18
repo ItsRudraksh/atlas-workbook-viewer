@@ -18,6 +18,8 @@ export type DrawerId =
   | 'views'
   | 'audit'
   | 'help'
+  | 'access'
+  | 'features'
 
 export interface DatasetSheetMeta {
   id: string
@@ -489,3 +491,116 @@ export interface ReconciliationResult {
   totalCustomsInr: string
   rows: ReconciliationMatchRow[]
 }
+
+// ============================================================================
+// Atlas V4 Types — Full-Stack VPS Auth, RBAC, Feature Flags & Shared Workbooks
+// ============================================================================
+
+export type AuthRole = 'SUPER_ADMIN' | 'ADMIN' | 'SUB_ADMIN' | 'ANALYST' | 'VIEWER'
+
+export type AtlasPermission =
+  | 'VIEW_WORKBENCH'
+  | 'UPLOAD_WORKBOOK'
+  | 'DELETE_OWN_WORKBOOK'
+  | 'DELETE_ANY_WORKBOOK'
+  | 'EXPORT_REPORTS'
+  | 'EDIT_PORTFOLIO_ALIASES'
+  | 'VIEW_AUDIT_TRAIL'
+  | 'RUN_RECONCILIATION'
+
+export const ALL_ATLAS_PERMISSIONS: { id: AtlasPermission; label: string; description: string }[] = [
+  { id: 'VIEW_WORKBENCH', label: 'View Workbench', description: 'Access analytics views and search trade records' },
+  { id: 'UPLOAD_WORKBOOK', label: 'Upload Workbook', description: 'Upload shared .xlsx/.csv trade workbooks (up to 250 MB)' },
+  { id: 'DELETE_OWN_WORKBOOK', label: 'Delete Own Workbook', description: 'Delete workbooks uploaded by this user' },
+  { id: 'DELETE_ANY_WORKBOOK', label: 'Delete Any Workbook', description: 'Delete workbooks uploaded by any team member' },
+  { id: 'EXPORT_REPORTS', label: 'Export Reports', description: 'Download CSV snapshots and Word/PDF/Excel executive briefs' },
+  { id: 'EDIT_PORTFOLIO_ALIASES', label: 'Edit Portfolio Aliases', description: 'Modify Sarv Biolabs molecule catalog and search aliases' },
+  { id: 'VIEW_AUDIT_TRAIL', label: 'View Audit Trail', description: 'Inspect SHA-256 lineage and server audit history' },
+  { id: 'RUN_RECONCILIATION', label: 'Run Reconciliation', description: 'Reconcile internal billing files against customs records' },
+]
+
+export interface AuthUser {
+  id: string
+  email: string
+  username: string
+  displayName: string
+  role: AuthRole
+  hierarchyRank: number
+  active: boolean
+  permissions: string[]
+  lastLoginAt?: string
+}
+
+export interface AdminUserItem extends AuthUser {
+  canEdit: boolean
+  createdAt: string
+}
+
+export type FeatureTierId = 'v0' | 'v1' | 'v2' | 'v3' | 'v4'
+
+export interface FeatureFlagConfig {
+  maxTier: FeatureTierId
+  allowUploads: boolean
+  allowExports: boolean
+  allowPortfolio: boolean
+  allowCompetitors: boolean
+  allowPivot: boolean
+  allowAudit: boolean
+  allowReconcile: boolean
+  updatedBy?: string
+  updatedAt?: string
+}
+
+export interface AuthMeResponse {
+  authenticated: boolean
+  user: AuthUser | null
+  features: FeatureFlagConfig
+}
+
+export interface ServerWorkbookSheet {
+  name: string
+  rowCount: number
+}
+
+export interface ServerWorkbook {
+  id: string
+  originalFilename: string
+  displayName: string
+  sizeBytes: number
+  rowCount: number
+  sheetCount: number
+  sheets: ServerWorkbookSheet[]
+  active: boolean
+  uploadedByUserId: string
+  uploadedByName: string
+  uploadedAt: string
+  canDelete: boolean
+}
+
+export interface WorkbookUploadProgressEvent {
+  stage: string
+  percent: number
+  message: string
+}
+
+export interface AuditLogItem {
+  id: string
+  timestamp: string
+  actorUserId?: string
+  actorName?: string
+  action: string
+  label: string
+  details?: string
+  queryHash?: string
+  matchedRows?: number
+  activeSheetIds?: string[]
+  activeSheetNames?: string[]
+  excludedDuplicates?: boolean
+  outlierRowsTrimmed?: number
+  totalKg?: number
+  totalInr?: string
+  totalUsd?: string
+  querySnapshot?: QueryState
+}
+
+export type RowDetailResponse = CanonicalTradeRow

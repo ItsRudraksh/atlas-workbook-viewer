@@ -5,15 +5,11 @@ import type {
   QueryState,
   ReconciliationResult,
 } from '@/types/atlas'
-import {
-  deleteEncryptedAuditTrail,
-  saveEncryptedAuditTrail,
-} from '@/lib/opfs'
+import { atlasApi } from '@/lib/atlasApi'
 import {
   parseBillingFile,
   reconcileBillingWithCustoms,
 } from '@/lib/reconcile'
-import { getRuntimeViewsKey } from '@/store/slices/sessionSlice'
 import { queryRpc } from '@/workers/rpc'
 
 const MAX_AUDIT_ENTRIES = 200
@@ -40,6 +36,7 @@ export async function computeQueryHash(
 
 export interface AuditSlice {
   auditTrail: AuditTrailEntry[]
+  refreshAuditTrail: () => Promise<void>
   recordAuditEntry: (
     entry: Omit<AuditTrailEntry, 'id' | 'timestamp' | 'queryHash'>,
   ) => Promise<AuditTrailEntry>
@@ -56,6 +53,32 @@ export const createAuditSlice: StateCreator<AtlasStore, [], [], AuditSlice> = (s
   reconciliationResult: null,
   reconciling: false,
 
+  refreshAuditTrail: async () => {
+    try {
+      const items = await atlasApi.listAudit()
+      const currentQuery = get().query
+      const mapped: AuditTrailEntry[] = items.map((item) => ({
+        id: item.id,
+        timestamp: item.timestamp,
+        action: (item.action as AuditTrailEntry['action']) || 'query',
+        label: item.actorName ? `${item.label} · ${item.actorName}` : item.label,
+        activeSheetIds: item.activeSheetIds ?? [],
+        activeSheetNames: item.activeSheetNames ?? [],
+        matchedRows: item.matchedRows ?? 0,
+        excludedDuplicates: item.excludedDuplicates ?? false,
+        outlierRowsTrimmed: item.outlierRowsTrimmed ?? 0,
+        totalKg: item.totalKg ?? 0,
+        totalInr: item.totalInr ?? '0',
+        totalUsd: item.totalUsd ?? '0',
+        queryHash: item.queryHash ?? '',
+        querySnapshot: item.querySnapshot ?? currentQuery,
+      }))
+      set({ auditTrail: mapped })
+    } catch {
+      // Non-fatal if user lacks VIEW_AUDIT_TRAIL
+    }
+  },
+
   recordAuditEntry: async (entry) => {
     const querySnapshot = structuredClone(entry.querySnapshot)
     const queryHash = await computeQueryHash(querySnapshot, entry.activeSheetIds)
@@ -70,26 +93,11 @@ export const createAuditSlice: StateCreator<AtlasStore, [], [], AuditSlice> = (s
 
     const next = [fullEntry, ...get().auditTrail].slice(0, MAX_AUDIT_ENTRIES)
     set({ auditTrail: next })
-
-    const key = getRuntimeViewsKey()
-    if (key) {
-      try {
-        await saveEncryptedAuditTrail(key, next)
-      } catch {
-        // Non-fatal if OPFS/IDB is unavailable
-      }
-    }
-
     return fullEntry
   },
 
   clearAuditTrail: async () => {
     set({ auditTrail: [] })
-    try {
-      await deleteEncryptedAuditTrail()
-    } catch {
-      // Non-fatal
-    }
   },
 
   restoreFromAudit: (entryId: string) => {

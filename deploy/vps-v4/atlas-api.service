@@ -1,0 +1,47 @@
+[Unit]
+Description=Atlas Platform V4 API (Spring Boot 3 + DuckDB + PostgreSQL)
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=atlas
+Group=atlas
+WorkingDirectory=/opt/atlas
+EnvironmentFile=/etc/atlas/bootstrap.env
+ExecStart=/usr/bin/java \
+  -Xms512m \
+  -Xmx2048m \
+  -XX:+UseG1GC \
+  -XX:MaxGCPauseMillis=200 \
+  -Djava.io.tmpdir=/var/lib/atlas/tmp \
+  -jar /opt/atlas/atlas-backend.jar \
+  --spring.profiles.active=prod \
+  --server.address=127.0.0.1 \
+  --server.port=8080
+
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+SuccessExitStatus=143
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/atlas
+LimitNOFILE=65536
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=atlas-api
+
+[Install]
+WantedBy=multi-user.target

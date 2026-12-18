@@ -1,10 +1,16 @@
 import * as React from 'react'
 import { toast } from 'sonner'
-import { AlertCircle, CheckCircle2, FileSpreadsheet, Loader2, Upload } from 'lucide-react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileSpreadsheet,
+  Loader2,
+  Upload,
+  Users,
+} from 'lucide-react'
 import { useAtlasStore } from '@/store'
 import { useFormatters } from '@/hooks/useFormatters'
 import { cn } from '@/lib/format'
-import type { IngestSheetPreview } from '@/types/atlas'
 import {
   Sheet,
   SheetContent,
@@ -15,34 +21,15 @@ import {
 } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 
-const CLASSIFICATION_META: Record<
-  IngestSheetPreview['classification'],
-  { label: string; className: string; variant: 'secondary' | 'outline' }
-> = {
-  raw_export: {
-    label: 'Raw Export',
-    variant: 'secondary',
-    className: 'bg-brand-soft text-brand-text',
-  },
-  raw_import: {
-    label: 'Raw Import',
-    variant: 'secondary',
-    className: 'bg-success-soft text-success',
-  },
-  working_summary: {
-    label: 'Working Summary — Auto-Skipped',
-    variant: 'secondary',
-    className: 'bg-warning-soft text-warning',
-  },
-  scratchpad: {
-    label: 'Scratchpad — Auto-Skipped',
-    variant: 'outline',
-    className: '',
-  },
+const MAX_UPLOAD_BYTES = 250 * 1024 * 1024 // 250 MB
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 export function UploadDrawer({
@@ -52,80 +39,49 @@ export function UploadDrawer({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const previewWorkbook = useAtlasStore((s) => s.previewWorkbook)
-  const commitWorkbook = useAtlasStore((s) => s.commitWorkbook)
+  const uploadServerWorkbook = useAtlasStore((s) => s.uploadServerWorkbook)
   const uploadProgress = useAtlasStore((s) => s.uploadProgress)
   const fmt = useFormatters()
 
   const fileInputRef = React.useRef<HTMLInputElement | null>(null)
   const [dragging, setDragging] = React.useState(false)
   const [file, setFile] = React.useState<File | null>(null)
-  const [previews, setPreviews] = React.useState<IngestSheetPreview[]>([])
-  const [selectedNames, setSelectedNames] = React.useState<Set<string>>(new Set())
-  const [scanning, setScanning] = React.useState(false)
-  const [committing, setCommitting] = React.useState(false)
+  const [uploading, setUploading] = React.useState(false)
   const [localError, setLocalError] = React.useState<string | null>(null)
 
   const resetState = () => {
     setFile(null)
-    setPreviews([])
-    setSelectedNames(new Set())
     setLocalError(null)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  const handleFile = async (incoming: File) => {
+  const handleSelectFile = (incoming: File) => {
     setLocalError(null)
-    setFile(incoming)
-    setPreviews([])
-    setSelectedNames(new Set())
-    setScanning(true)
-
-    try {
-      const sheets = await previewWorkbook(incoming)
-      setPreviews(sheets)
-      const initial = new Set<string>()
-      for (const s of sheets) {
-        if (
-          (s.classification === 'raw_export' || s.classification === 'raw_import') &&
-          s.recommended &&
-          !s.isDuplicate
-        ) {
-          initial.add(s.sheetName)
-        }
-      }
-      setSelectedNames(initial)
-    } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Unable to inspect workbook.')
-    } finally {
-      setScanning(false)
+    if (incoming.size > MAX_UPLOAD_BYTES) {
+      setLocalError(
+        `File exceeds the 250 MB upload limit (${formatFileSize(incoming.size)}). Please split or compress the workbook.`,
+      )
+      setFile(null)
+      return
     }
+    setFile(incoming)
   }
 
-  const toggleSheetName = (name: string) => {
-    setSelectedNames((prev) => {
-      const next = new Set(prev)
-      if (next.has(name)) next.delete(name)
-      else next.add(name)
-      return next
-    })
-  }
-
-  const handleCommit = async () => {
-    if (!file || selectedNames.size === 0 || committing) return
-    setCommitting(true)
+  const handleUpload = async () => {
+    if (!file || uploading) return
+    setUploading(true)
     setLocalError(null)
     try {
-      const result = await commitWorkbook(file, Array.from(selectedNames))
+      const wb = await uploadServerWorkbook(file)
       toast.success(
-        `Imported ${result.addedCount} sheet${result.addedCount === 1 ? '' : 's'} (${fmt.formatInt(result.totalRows)} rows)`,
+        `Uploaded ${wb.displayName || wb.originalFilename} (${fmt.formatInt(wb.rowCount)} rows) — shared with all team members.`,
       )
       resetState()
       onOpenChange(false)
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Import failed.')
+      setLocalError(err instanceof Error ? err.message : 'Workbook upload failed.')
     } finally {
-      setCommitting(false)
+      setUploading(false)
     }
   }
 
@@ -133,43 +89,58 @@ export function UploadDrawer({
     <Sheet
       open={open}
       onOpenChange={(next) => {
-        if (!next && !committing) resetState()
+        if (!next && !uploading) resetState()
         onOpenChange(next)
       }}
     >
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
         <SheetHeader className="border-b border-border px-4 py-3.5 pr-12">
-          <SheetTitle className="text-sm font-semibold">Upload Workbook</SheetTitle>
+          <SheetTitle className="text-sm font-semibold">Upload Shared Workbook</SheetTitle>
           <SheetDescription className="text-xs">
-            Inspect and import .xlsx or .csv trade sheets. Encrypted locally on your device.
+            Stream .xlsx or .csv trade workbooks up to 250 MB to the Atlas DuckDB server.
           </SheetDescription>
         </SheetHeader>
 
         <ScrollArea className="min-h-0 flex-1">
           <div className="space-y-4 p-4">
+            {/* Team Sharing Banner */}
+            <div className="flex items-start gap-2.5 rounded-xl border border-brand/25 bg-brand-soft/30 px-3.5 py-2.5 text-xs text-ink-secondary">
+              <Users className="mt-0.5 h-4 w-4 shrink-0 text-brand-text" />
+              <p className="leading-relaxed">
+                <span className="font-semibold text-ink">Shared across all team members.</span>{' '}
+                Uploaded workbooks are indexed into columnar Parquet on the Atlas VPS and become
+                immediately queryable by every authorized Sarv Biolabs user.
+              </p>
+            </div>
+
+            {/* Dropzone */}
             <div
               onDragOver={(e) => {
                 e.preventDefault()
-                setDragging(true)
+                if (!uploading) setDragging(true)
               }}
               onDragLeave={() => setDragging(false)}
               onDrop={(e) => {
                 e.preventDefault()
                 setDragging(false)
+                if (uploading) return
                 const dropped = e.dataTransfer.files?.[0]
-                if (dropped) void handleFile(dropped)
+                if (dropped) handleSelectFile(dropped)
               }}
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => {
+                if (!uploading) fileInputRef.current?.click()
+              }}
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
+                if ((e.key === 'Enter' || e.key === ' ') && !uploading) {
                   e.preventDefault()
                   fileInputRef.current?.click()
                 }
               }}
               className={cn(
                 'flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-5 py-8 text-center atlas-transition',
+                uploading && 'pointer-events-none opacity-60',
                 dragging
                   ? 'border-brand bg-brand-soft/40'
                   : 'border-border bg-surface-subtle/40 hover:border-border-strong hover:bg-surface-subtle/70',
@@ -182,7 +153,7 @@ export function UploadDrawer({
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0]
-                  if (f) void handleFile(f)
+                  if (f) handleSelectFile(f)
                 }}
               />
               <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-surface text-brand-text">
@@ -192,26 +163,46 @@ export function UploadDrawer({
                 {file ? file.name : 'Drop an .xlsx or .csv workbook here'}
               </p>
               <p className="mt-1 text-xs text-ink-muted">
-                Click to browse (up to 200 MB). Working summaries and scratchpad tabs are automatically skipped.
+                Click to browse (up to 250 MB). Server automatically classifies raw trade sheets and skips summary tabs.
               </p>
             </div>
 
+            {/* Selected File Preview */}
+            {file && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-text">
+                    <FileSpreadsheet className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-ink">{file.name}</div>
+                    <div className="text-[11px] text-ink-muted tabular-nums">
+                      {formatFileSize(file.size)} · Ready to stream to Atlas server
+                    </div>
+                  </div>
+                </div>
+                <Badge variant="secondary" className="bg-brand-soft text-[10px] text-brand-text">
+                  Shared
+                </Badge>
+              </div>
+            )}
+
+            {/* Live SSE Ingestion Progress */}
             {uploadProgress?.active && (
-              <div className="space-y-2 rounded-lg border border-border bg-surface-subtle/60 p-3">
+              <div className="space-y-2 rounded-xl border border-brand/30 bg-surface-subtle/60 p-3.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-ink">{uploadProgress.stage}</span>
-                  <span className="tabular-nums text-ink-muted">
+                  <span className="flex items-center gap-1.5 font-semibold text-ink">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-text" />
+                    {uploadProgress.stage || 'Ingesting'}
+                  </span>
+                  <span className="tabular-nums font-semibold text-brand-text">
                     {Math.round(uploadProgress.pct)}%
                   </span>
                 </div>
                 <Progress value={Math.min(100, Math.max(0, uploadProgress.pct))} />
-              </div>
-            )}
-
-            {scanning && (
-              <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-subtle/50 px-3 py-3 text-xs text-ink-secondary">
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-brand-text" />
-                <span>Classifying workbook sheets in worker...</span>
+                {uploadProgress.message && (
+                  <p className="text-[11px] text-ink-secondary">{uploadProgress.message}</p>
+                )}
               </div>
             )}
 
@@ -224,95 +215,40 @@ export function UploadDrawer({
                 <span>{localError}</span>
               </div>
             )}
-
-            {previews.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                    Detected Sheets ({previews.length})
-                  </h4>
-                  <span className="text-[11px] text-ink-muted">
-                    Raw trade sheets pre-selected
-                  </span>
-                </div>
-
-                <div className="space-y-2">
-                  {previews.map((sheet) => {
-                    const checked = selectedNames.has(sheet.sheetName)
-                    const meta = CLASSIFICATION_META[sheet.classification]
-                    return (
-                      <label
-                        key={sheet.sheetName}
-                        className={cn(
-                          'flex cursor-pointer items-start gap-3 rounded-xl border p-3 atlas-transition',
-                          checked
-                            ? 'border-brand/50 bg-brand-soft/30'
-                            : 'border-border bg-surface hover:bg-surface-subtle/40',
-                        )}
-                      >
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={() => toggleSheetName(sheet.sheetName)}
-                          className="mt-0.5"
-                        />
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                            <span className="truncate text-xs font-semibold text-ink">
-                              {sheet.sheetName}
-                            </span>
-                            <Badge variant={meta.variant} className={meta.className}>
-                              {meta.label}
-                            </Badge>
-                            {sheet.isDuplicate && <Badge variant="destructive">Duplicate</Badge>}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted tabular-nums">
-                            <span>{fmt.formatInt(sheet.rowCount)} rows</span>
-                            <span>{sheet.colCount} cols</span>
-                            <span>
-                              {sheet.detectedDirection} · Ch. {sheet.detectedChapter}
-                            </span>
-                          </div>
-                          {sheet.reason && (
-                            <p className="text-[11px] text-ink-secondary">{sheet.reason}</p>
-                          )}
-                        </div>
-                      </label>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
           </div>
         </ScrollArea>
 
-        {file && previews.length > 0 && (
-          <SheetFooter className="border-t border-border bg-muted/30 px-4 py-3">
-            <div className="flex w-full items-center justify-between gap-2">
-              <Button variant="ghost" size="sm" onClick={resetState} disabled={committing}>
-                Choose Another File
-              </Button>
-              <Button
-                variant="default"
-                size="sm"
-                disabled={selectedNames.size === 0 || committing}
-                onClick={() => void handleCommit()}
-              >
-                {committing ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Importing...
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Import Selected Sheets ({selectedNames.size})
-                  </>
-                )}
-              </Button>
-            </div>
-          </SheetFooter>
-        )}
+        <SheetFooter className="border-t border-border bg-muted/30 px-4 py-3">
+          <div className="flex w-full items-center justify-between gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={resetState}
+              disabled={!file || uploading}
+            >
+              Clear Selection
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              disabled={!file || uploading}
+              onClick={() => void handleUpload()}
+              className="gap-1.5"
+            >
+              {uploading ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Uploading &amp; Indexing…
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Upload &amp; Share with Team
+                </>
+              )}
+            </Button>
+          </div>
+        </SheetFooter>
       </SheetContent>
     </Sheet>
   )

@@ -27,8 +27,9 @@ export function OverviewView() {
   const overviewGrain = useAtlasStore((s) => s.overviewGrain)
   const setOverviewGrain = useAtlasStore((s) => s.setOverviewGrain)
   const currencyMode = useAtlasStore((s) => s.currencyMode)
-  const featureTier = useAtlasStore((s) => s.featureTier)
-  const flags = getFeatureFlags(featureTier)
+  const features = useAtlasStore((s) => s.features)
+  const user = useAtlasStore((s) => s.user)
+  const flags = getFeatureFlags(features, user)
   const setQuery = useAtlasStore((s) => s.setQuery)
   const setView = useAtlasStore((s) => s.setView)
 

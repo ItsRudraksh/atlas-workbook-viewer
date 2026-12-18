@@ -4,28 +4,39 @@ import {
   Bookmark,
   Briefcase,
   Building2,
+  ChevronDown,
   Database,
   FileText,
   HelpCircle,
   History,
+  KeyRound,
+  Layers,
   LayoutGrid,
-  Lock,
+  LogOut,
   Monitor,
   Moon,
   MoreHorizontal,
   Search,
+  Shield,
   ShieldCheck,
   Sun,
   Swords,
   Table2,
   Upload,
+  User as UserIcon,
   X,
 } from 'lucide-react'
 import { useAtlasStore } from '@/store'
 import { useCrossTabSync } from '@/hooks/useCrossTabSync'
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
 import { cn } from '@/lib/format'
-import { DEFAULT_FEATURE_TIER, getFeatureFlags, isViewAllowed } from '@/lib/featureTier'
+import {
+  DEFAULT_FEATURE_TIER,
+  getFeatureFlags,
+  isAdminRole,
+  isSuperAdmin,
+  isTabAllowed,
+} from '@/lib/featureTier'
 import type { AppView, ThemePreference } from '@/types/atlas'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -42,7 +53,9 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { CommandPalette } from '@/components/ui/CommandPalette'
 import { DrawerHost } from '@/app/DrawerHost'
-import { UnlockGate } from '@/features/unlock/UnlockGate'
+import { LoginGate } from '@/components/auth/LoginGate'
+import { ChangePasswordDialog } from '@/components/auth/ChangePasswordDialog'
+import { roleBadgeClass } from '@/components/admin/AccessControlDrawer'
 import { DirectoryView } from '@/features/directory/DirectoryView'
 import { PortfolioView } from '@/features/portfolio/PortfolioView'
 import { CompetitorsView } from '@/features/competitors/CompetitorsView'
@@ -66,6 +79,10 @@ export function AppShell() {
   useKeyboardShortcuts()
 
   const status = useAtlasStore((s) => s.status)
+  const user = useAtlasStore((s) => s.user)
+  const features = useAtlasStore((s) => s.features)
+  const bootstrapSession = useAtlasStore((s) => s.bootstrapSession)
+  const logout = useAtlasStore((s) => s.logout)
   const view = useAtlasStore((s) => s.view)
   const setView = useAtlasStore((s) => s.setView)
   const theme = useAtlasStore((s) => s.theme)
@@ -74,12 +91,18 @@ export function AppShell() {
   const setCurrencyMode = useAtlasStore((s) => s.setCurrencyMode)
   const setDrawer = useAtlasStore((s) => s.setDrawer)
   const setCommandPaletteOpen = useAtlasStore((s) => s.setCommandPaletteOpen)
+  const changePasswordOpen = useAtlasStore((s) => s.changePasswordOpen)
+  const setChangePasswordOpen = useAtlasStore((s) => s.setChangePasswordOpen)
   const sheets = useAtlasStore((s) => s.sheets)
   const activeSheetIds = useAtlasStore((s) => s.activeSheetIds)
   const auditTrail = useAtlasStore((s) => s.auditTrail)
   const featureTier = useAtlasStore((s) => s.featureTier)
-  const lock = useAtlasStore((s) => s.lock)
   const touchActivity = useAtlasStore((s) => s.touchActivity)
+
+  // Check active server session on mount
+  React.useEffect(() => {
+    void bootstrapSession()
+  }, [bootstrapSession])
 
   // Keep session activity fresh on user interaction
   React.useEffect(() => {
@@ -101,27 +124,35 @@ export function AppShell() {
 
   const ThemeIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor
   const auditCount = auditTrail?.length ?? 0
-  const flags = getFeatureFlags(featureTier)
+  const flags = getFeatureFlags(features, user)
+  const canManageUsers = isAdminRole(user)
+  const canManageFeatures = isSuperAdmin(user)
+
   const visibleNavItems = React.useMemo(
-    () => NAV_ITEMS.filter((item) => isViewAllowed(item.id, featureTier)),
-    [featureTier],
+    () => NAV_ITEMS.filter((item) => isTabAllowed(item.id, features, user)),
+    [features, user],
   )
 
   if (status !== 'ready') {
     return (
       <>
-        <UnlockGate />
+        <LoginGate />
         <Toaster position="bottom-right" richColors closeButton />
       </>
     )
   }
 
+  const mobileGridClass =
+    visibleNavItems.length <= 4
+      ? 'grid-cols-4'
+      : visibleNavItems.length === 5
+        ? 'grid-cols-5'
+        : visibleNavItems.length === 6
+          ? 'grid-cols-6'
+          : 'grid-cols-7'
+
   return (
     <div className="flex min-h-dvh w-full flex-col bg-bg text-ink">
-      {/* Sticky Responsive Header:
-          - xl+ (>=1280px): Single-row h-14 with logo + 7 nav buttons left, utilities right
-          - md..xl (768-1279px): Clean 2-row header (Row 1 h-12 logo+utilities, Row 2 h-10 nav strip)
-          - <md (<768px): Compact h-12 top bar + fixed 7-column mobile bottom bar */}
       <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-xs">
         <div className="mx-auto flex h-12 max-w-[1600px] items-center justify-between gap-2 px-3 sm:px-4 xl:h-14 xl:px-5">
           {/* Left: Brand + Inline XL Navigation */}
@@ -216,7 +247,7 @@ export function AppShell() {
               <TooltipContent>Switch display currency (INR / USD)</TooltipContent>
             </Tooltip>
 
-            {/* Upload (V1+, md+) */}
+            {/* Upload (permission + feature gated, md+) */}
             {flags.upload && (
               <Button
                 variant="outline"
@@ -229,7 +260,7 @@ export function AppShell() {
               </Button>
             )}
 
-            {/* Library (V1+) */}
+            {/* Shared Library (V1+) */}
             {flags.library && (
               <Tooltip>
                 <TooltipTrigger
@@ -238,7 +269,7 @@ export function AppShell() {
                       variant="outline"
                       size="sm"
                       onClick={() => setDrawer('library')}
-                      aria-label="Manage active dataset sheets"
+                      aria-label="Manage shared workbooks"
                       className="h-8 shrink-0 gap-1.5 px-2 text-xs atlas-press"
                     />
                   }
@@ -252,34 +283,36 @@ export function AppShell() {
                     {activeSheetIds.length}/{sheets.length}
                   </Badge>
                 </TooltipTrigger>
-                <TooltipContent>Manage active dataset sheets</TooltipContent>
+                <TooltipContent>Manage active shared workbooks</TooltipContent>
               </Tooltip>
             )}
 
-            {/* Reports Studio (md+) */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setDrawer('export')}
-                    aria-label="Open Executive Report Studio and CSV exports"
-                    className="hidden h-8 shrink-0 gap-1.5 px-2.5 text-xs md:inline-flex atlas-press"
-                  />
-                }
-              >
-                <FileText className="h-3.5 w-3.5 shrink-0" />
-                <span>{flags.reportStudio ? 'Reports' : 'Export'}</span>
-              </TooltipTrigger>
-              <TooltipContent>
-                {flags.reportStudio
-                  ? 'Executive Report Studio (DOCX, PDF, XLSX, CSV)'
-                  : 'Export CSV Snapshots'}
-              </TooltipContent>
-            </Tooltip>
+            {/* Reports / Export (permission + feature gated, md+) */}
+            {flags.exports && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setDrawer('export')}
+                      aria-label="Open Executive Report Studio and CSV exports"
+                      className="hidden h-8 shrink-0 gap-1.5 px-2.5 text-xs md:inline-flex atlas-press"
+                    />
+                  }
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0" />
+                  <span>{flags.reportStudio ? 'Reports' : 'Export'}</span>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {flags.reportStudio
+                    ? 'Executive Report Studio (DOCX, PDF, XLSX, CSV)'
+                    : 'Export CSV Snapshots'}
+                </TooltipContent>
+              </Tooltip>
+            )}
 
-            {/* Audit Trail (V3+, md+) */}
+            {/* Audit Trail (permission + feature gated, md+) */}
             {flags.auditTrail && (
               <Tooltip>
                 <TooltipTrigger
@@ -308,7 +341,7 @@ export function AppShell() {
               </Tooltip>
             )}
 
-            {/* Desktop xl+ Theme & Lock + Overflow (Views/Help) */}
+            {/* Desktop xl+ Theme & Workspace Overflow */}
             <div className="hidden shrink-0 items-center gap-0.5 xl:flex">
               {flags.themeToggle && (
                 <Tooltip>
@@ -328,23 +361,6 @@ export function AppShell() {
                   <TooltipContent>Theme: {theme} (click to cycle)</TooltipContent>
                 </Tooltip>
               )}
-
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => lock('Locked manually')}
-                      aria-label="Lock session"
-                      className="atlas-press"
-                    />
-                  }
-                >
-                  <Lock className="h-4 w-4 shrink-0" />
-                </TooltipTrigger>
-                <TooltipContent>Lock session</TooltipContent>
-              </Tooltip>
 
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -377,103 +393,135 @@ export function AppShell() {
               </DropdownMenu>
             </div>
 
-            {/* Compact More Dropdown on <xl screens */}
-            <div className="shrink-0 xl:hidden">
+            {/* Logged-in User Account Dropdown (always visible) */}
+            {user && (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
                     <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="More actions and theme"
-                      className="atlas-press"
+                      variant="outline"
+                      size="sm"
+                      aria-label="Account menu"
+                      className="h-8 shrink-0 gap-1.5 px-2 text-xs atlas-press"
                     />
                   }
                 >
-                  <MoreHorizontal className="h-4 w-4 shrink-0" />
+                  <UserIcon className="h-3.5 w-3.5 shrink-0 text-brand-text" />
+                  <span className="hidden max-w-[120px] truncate font-medium sm:inline">
+                    {user.displayName}
+                  </span>
+                  <Badge
+                    variant="secondary"
+                    className={cn(
+                      'hidden px-1.5 py-0 text-[9px] font-semibold lg:inline-flex',
+                      roleBadgeClass(user.role),
+                    )}
+                  >
+                    {user.role.replace('_', ' ')}
+                  </Badge>
+                  <ChevronDown className="h-3 w-3 shrink-0 text-ink-muted" />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuContent align="end" className="w-56">
                   <DropdownMenuGroup>
-                    <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                    {flags.upload && (
-                      <DropdownMenuItem
-                        onClick={() => setDrawer('upload')}
-                        className="md:hidden"
-                      >
-                        <Upload className="h-3.5 w-3.5 shrink-0" />
-                        Upload Workbook
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem
-                      onClick={() => setDrawer('export')}
-                      className="md:hidden"
-                    >
-                      <FileText className="h-3.5 w-3.5 shrink-0" />
-                      {flags.reportStudio ? 'Reports & CSV Export' : 'Export CSV'}
-                    </DropdownMenuItem>
-                    {flags.auditTrail && (
-                      <DropdownMenuItem
-                        onClick={() => setDrawer('audit')}
-                        className="md:hidden"
-                      >
-                        <History className="h-3.5 w-3.5 shrink-0" />
-                        <span>Audit Trail</span>
-                        {auditCount > 0 && (
-                          <Badge
-                            variant="secondary"
-                            className="ml-auto bg-brand-soft px-1.5 text-[10px] text-brand-text tabular-nums"
-                          >
-                            {auditCount}
-                          </Badge>
-                        )}
-                      </DropdownMenuItem>
-                    )}
-                    {flags.savedViews && (
-                      <DropdownMenuItem onClick={() => setDrawer('views')}>
-                        <Bookmark className="h-3.5 w-3.5 shrink-0" />
-                        Saved Views
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem onClick={() => setDrawer('help')}>
-                      <HelpCircle className="h-3.5 w-3.5 shrink-0" />
-                      Shortcuts &amp; Guide
-                    </DropdownMenuItem>
+                    <DropdownMenuLabel className="space-y-0.5">
+                      <div className="truncate text-xs font-semibold text-ink">
+                        {user.displayName}
+                      </div>
+                      <div className="truncate text-[11px] font-normal text-ink-muted">
+                        {user.email}
+                      </div>
+                    </DropdownMenuLabel>
                   </DropdownMenuGroup>
-                  {flags.themeToggle && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuGroup>
-                        <DropdownMenuLabel>Theme ({theme})</DropdownMenuLabel>
-                        <DropdownMenuItem onClick={() => setTheme('light')}>
-                          <Sun className="h-3.5 w-3.5 shrink-0" />
-                          Light
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setTheme('dark')}>
-                          <Moon className="h-3.5 w-3.5 shrink-0" />
-                          Dark
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setTheme('system')}>
-                          <Monitor className="h-3.5 w-3.5 shrink-0" />
-                          System
-                        </DropdownMenuItem>
-                      </DropdownMenuGroup>
-                    </>
-                  )}
+
                   <DropdownMenuSeparator />
+
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem onClick={() => setChangePasswordOpen(true)}>
+                      <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                      Change Password
+                    </DropdownMenuItem>
+
+                    {canManageUsers && (
+                      <DropdownMenuItem onClick={() => setDrawer('access')}>
+                        <Shield className="h-3.5 w-3.5 shrink-0" />
+                        Access Control
+                      </DropdownMenuItem>
+                    )}
+
+                    {canManageFeatures && (
+                      <DropdownMenuItem onClick={() => setDrawer('features')}>
+                        <Layers className="h-3.5 w-3.5 shrink-0" />
+                        Feature Gates
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuGroup>
+
+                  {/* Compact mobile/tablet actions inside account menu on <xl */}
+                  <div className="xl:hidden">
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      {flags.upload && (
+                        <DropdownMenuItem
+                          onClick={() => setDrawer('upload')}
+                          className="md:hidden"
+                        >
+                          <Upload className="h-3.5 w-3.5 shrink-0" />
+                          Upload Workbook
+                        </DropdownMenuItem>
+                      )}
+                      {flags.exports && (
+                        <DropdownMenuItem
+                          onClick={() => setDrawer('export')}
+                          className="md:hidden"
+                        >
+                          <FileText className="h-3.5 w-3.5 shrink-0" />
+                          {flags.reportStudio ? 'Reports & CSV Export' : 'Export CSV'}
+                        </DropdownMenuItem>
+                      )}
+                      {flags.auditTrail && (
+                        <DropdownMenuItem
+                          onClick={() => setDrawer('audit')}
+                          className="md:hidden"
+                        >
+                          <History className="h-3.5 w-3.5 shrink-0" />
+                          Audit Trail
+                        </DropdownMenuItem>
+                      )}
+                      {flags.savedViews && (
+                        <DropdownMenuItem onClick={() => setDrawer('views')}>
+                          <Bookmark className="h-3.5 w-3.5 shrink-0" />
+                          Saved Views
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem onClick={() => setDrawer('help')}>
+                        <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                        Shortcuts &amp; Guide
+                      </DropdownMenuItem>
+                      {flags.themeToggle && (
+                        <DropdownMenuItem onClick={cycleTheme}>
+                          <ThemeIcon className="h-3.5 w-3.5 shrink-0" />
+                          Theme: {theme}
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuGroup>
+                  </div>
+
+                  <DropdownMenuSeparator />
+
                   <DropdownMenuItem
                     variant="destructive"
-                    onClick={() => lock('Locked manually')}
+                    onClick={() => void logout('Signed out')}
                   >
-                    <Lock className="h-3.5 w-3.5 shrink-0" />
-                    Lock Session
+                    <LogOut className="h-3.5 w-3.5 shrink-0" />
+                    Sign Out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            </div>
+            )}
           </div>
         </div>
 
-        {/* Row 2 for md..xl (768px - 1279px): Clean horizontal navigation strip with zero overlap */}
+        {/* Row 2 for md..xl (768px - 1279px) */}
         <div className="hidden border-t border-border bg-surface-subtle/40 md:block xl:hidden">
           <nav
             aria-label="Primary views"
@@ -513,14 +561,17 @@ export function AppShell() {
         {view === 'competitors' && flags.competitors && <CompetitorsView />}
         {view === 'explorer' && <ExplorerView />}
         {view === 'overview' && <OverviewView />}
-        {view === 'pivot' && <PivotView />}
+        {view === 'pivot' && flags.pivot && <PivotView />}
         {view === 'quality' && <QualityView />}
       </main>
 
-      {/* Mobile Fixed 7-Column Bottom Tab Bar — zero horizontal clipping at 375px */}
+      {/* Mobile Fixed Bottom Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className={cn("fixed inset-x-0 bottom-0 z-30 grid w-full border-t border-border bg-surface/95 px-0.5 py-1 backdrop-blur-xs md:hidden", visibleNavItems.length === 5 ? "grid-cols-5" : "grid-cols-7")}
+        className={cn(
+          'fixed inset-x-0 bottom-0 z-30 grid w-full border-t border-border bg-surface/95 px-0.5 py-1 backdrop-blur-xs md:hidden',
+          mobileGridClass,
+        )}
       >
         {visibleNavItems.map(({ id, mobileLabel, label, icon: Icon }) => {
           const active = view === id
@@ -545,6 +596,7 @@ export function AppShell() {
 
       {/* Overlays */}
       <DrawerHost />
+      <ChangePasswordDialog open={changePasswordOpen} onOpenChange={setChangePasswordOpen} />
       {flags.commandPalette && <CommandPalette />}
       <Toaster position="bottom-right" richColors closeButton />
     </div>

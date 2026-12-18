@@ -20,7 +20,9 @@ const CODE_PATH = path.resolve(
   '../../artifacts/file_generation/ttl=63d/output/Atlas-V3-access-code.txt',
 )
 
-describe('Atlas V2 Encrypted Snapshot Integration (Feb 2026 Export)', () => {
+const hasSnapshotFiles = fs.existsSync(SNAPSHOT_PATH) && fs.existsSync(CODE_PATH)
+
+describe.skipIf(!hasSnapshotFiles)('Atlas V2 Encrypted Snapshot Integration (Feb 2026 Export)', () => {
   const engine = new AtlasQueryEngine()
   let sheets: DatasetSheetMeta[] = []
   let totalRows = 0

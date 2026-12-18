@@ -1,6 +1,7 @@
 import type { StateCreator } from 'zustand'
 import type { AtlasStore } from '@/store'
 import type { AuditTrailEntry, ExecutiveReportFormat } from '@/types/atlas'
+import { atlasApi } from '@/lib/atlasApi'
 import { buildWordReport } from '@/lib/reports/wordReport'
 import { buildPdfReport } from '@/lib/reports/pdfReport'
 import { buildExcelReport } from '@/lib/reports/excelReport'
@@ -20,11 +21,6 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function triggerCsvDownload(bytes: Uint8Array, filename: string) {
-  const blob = new Blob([bytes as unknown as BlobPart], { type: 'text/csv;charset=utf-8' })
-  triggerBlobDownload(blob, filename)
-}
-
 function dateStamp(): string {
   return new Date().toISOString().slice(0, 10)
 }
@@ -34,6 +30,7 @@ export interface ExportSlice {
   exportCsv: (kind?: 'filtered' | 'all') => Promise<void>
   exportDirectoryCsv: (level?: 'country' | 'buyer' | 'supplier') => Promise<void>
   exportPivotCsv: () => Promise<void>
+  exportServerXlsx: (customTitle?: string) => Promise<void>
   generateExecutiveReport: (
     format: ExecutiveReportFormat,
     customTitle?: string,
@@ -46,8 +43,8 @@ export const createExportSlice: StateCreator<AtlasStore, [], [], ExportSlice> = 
   exportCsv: async (kind = 'filtered') => {
     set({ exporting: true })
     try {
-      const bytes = await queryRpc.exportCsv(kind, get().query)
-      triggerCsvDownload(bytes, `atlas-trade-${kind}-${dateStamp()}.csv`)
+      const blob = await atlasApi.exportCsvBlob({ kind, query: get().query })
+      triggerBlobDownload(blob, `atlas-trade-${kind}-${dateStamp()}.csv`)
     } finally {
       set({ exporting: false })
     }
@@ -56,8 +53,8 @@ export const createExportSlice: StateCreator<AtlasStore, [], [], ExportSlice> = 
   exportDirectoryCsv: async (level) => {
     set({ exporting: true })
     try {
-      const bytes = await queryRpc.exportCsv('directory', get().query, level)
-      triggerCsvDownload(bytes, `atlas-directory-${level ?? 'auto'}-${dateStamp()}.csv`)
+      const blob = await atlasApi.exportCsvBlob({ kind: 'directory', query: get().query, level })
+      triggerBlobDownload(blob, `atlas-directory-${level ?? 'auto'}-${dateStamp()}.csv`)
     } finally {
       set({ exporting: false })
     }
@@ -66,8 +63,25 @@ export const createExportSlice: StateCreator<AtlasStore, [], [], ExportSlice> = 
   exportPivotCsv: async () => {
     set({ exporting: true })
     try {
-      const bytes = await queryRpc.exportCsv('pivot', get().query, undefined, get().pivotSpec)
-      triggerCsvDownload(bytes, `atlas-pivot-${dateStamp()}.csv`)
+      const blob = await atlasApi.exportCsvBlob({
+        kind: 'pivot',
+        query: get().query,
+        spec: get().pivotSpec,
+      })
+      triggerBlobDownload(blob, `atlas-pivot-${dateStamp()}.csv`)
+    } finally {
+      set({ exporting: false })
+    }
+  },
+
+  exportServerXlsx: async (customTitle?: string) => {
+    set({ exporting: true })
+    try {
+      const blob = await atlasApi.exportXlsxBlob({
+        query: get().query,
+        title: customTitle?.trim() || undefined,
+      })
+      triggerBlobDownload(blob, `Atlas-Export-${dateStamp()}.xlsx`)
     } finally {
       set({ exporting: false })
     }

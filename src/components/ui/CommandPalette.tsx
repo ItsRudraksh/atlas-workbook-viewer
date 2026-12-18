@@ -21,7 +21,7 @@ import {
 } from 'lucide-react'
 import { useAtlasStore } from '@/store'
 import type { AppView, ThemePreference } from '@/types/atlas'
-import { getFeatureFlags } from '@/lib/featureTier'
+import { getFeatureFlags, isAdminRole, isSuperAdmin } from '@/lib/featureTier'
 import {
   Command,
   CommandDialog,
@@ -52,8 +52,11 @@ export function CommandPalette() {
   const setTheme = useAtlasStore((s) => s.setTheme)
   const theme = useAtlasStore((s) => s.theme)
   const currencyMode = useAtlasStore((s) => s.currencyMode)
-  const featureTier = useAtlasStore((s) => s.featureTier)
-  const flags = getFeatureFlags(featureTier)
+  const features = useAtlasStore((s) => s.features)
+  const user = useAtlasStore((s) => s.user)
+  const flags = getFeatureFlags(features, user)
+  const canManageUsers = isAdminRole(user)
+  const canManageFeatures = isSuperAdmin(user)
   const setCurrencyMode = useAtlasStore((s) => s.setCurrencyMode)
   const lock = useAtlasStore((s) => s.lock)
 
@@ -103,10 +106,12 @@ export function CommandPalette() {
               <BarChart3 className="h-3.5 w-3.5" />
               <span>Overview — Executive Charts &amp; Trends</span>
             </CommandItem>
-            <CommandItem onSelect={() => jumpView('pivot')}>
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span>Pivot — Multi-Dimension Aggregator</span>
-            </CommandItem>
+            {flags.pivot && (
+              <CommandItem onSelect={() => jumpView('pivot')}>
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Pivot — Multi-Dimension Aggregator</span>
+              </CommandItem>
+            )}
             <CommandItem onSelect={() => jumpView('quality')}>
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>Quality — Duplicates &amp; Completeness Audit</span>
@@ -165,10 +170,12 @@ export function CommandPalette() {
           <CommandSeparator />
 
           <CommandGroup heading="Actions & Drawers">
-            <CommandItem onSelect={() => run(() => setDrawer('upload'))}>
-              <Upload className="h-3.5 w-3.5" />
-              <span>Upload Workbook (.xlsx / .csv)</span>
-            </CommandItem>
+            {flags.upload && (
+              <CommandItem onSelect={() => run(() => setDrawer('upload'))}>
+                <Upload className="h-3.5 w-3.5" />
+                <span>Upload Workbook (.xlsx / .csv)</span>
+              </CommandItem>
+            )}
             <CommandItem onSelect={() => run(() => setDrawer('library'))}>
               <FolderKanban className="h-3.5 w-3.5" />
               <span>Manage Dataset Library</span>
@@ -177,10 +184,24 @@ export function CommandPalette() {
               <Filter className="h-3.5 w-3.5" />
               <span>Open Advanced Filters</span>
             </CommandItem>
-            <CommandItem onSelect={() => run(() => setDrawer('export'))}>
-              <Download className="h-3.5 w-3.5" />
-              <span>{flags.reportStudio ? 'Executive Report Studio & CSV' : 'Export CSV Data'}</span>
-            </CommandItem>
+            {flags.exports && (
+              <CommandItem onSelect={() => run(() => setDrawer('export'))}>
+                <Download className="h-3.5 w-3.5" />
+                <span>{flags.reportStudio ? 'Executive Report Studio & CSV' : 'Export CSV Data'}</span>
+              </CommandItem>
+            )}
+            {canManageUsers && (
+              <CommandItem onSelect={() => run(() => setDrawer('access'))}>
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Access Control &amp; Team Roles</span>
+              </CommandItem>
+            )}
+            {canManageFeatures && (
+              <CommandItem onSelect={() => run(() => setDrawer('features'))}>
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Platform Feature Gates (SUPER_ADMIN)</span>
+              </CommandItem>
+            )}
             <CommandItem onSelect={() => run(() => setDrawer('views'))}>
               <BookOpen className="h-3.5 w-3.5" />
               <span>Saved Views</span>
@@ -208,7 +229,7 @@ export function CommandPalette() {
             </CommandItem>
             <CommandItem onSelect={() => run(() => lock('Locked via command palette'))}>
               <Lock className="h-3.5 w-3.5" />
-              <span>Lock Session Now</span>
+              <span>Sign Out Now</span>
             </CommandItem>
           </CommandGroup>
         </CommandList>

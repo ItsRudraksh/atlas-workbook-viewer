@@ -198,9 +198,11 @@ export function useQualityQuery(enabled = true): WorkerQueryState<QualityResult>
 }
 
 export function useRowDetail(rowId: number | null): WorkerQueryState<CanonicalTradeRow | null> {
+  const activeSheetIds = useAtlasStore((s) => s.activeSheetIds)
+  const fallbackWb = activeSheetIds[0]
   return useAsyncWorkerCall(
     rowId !== null,
-    [rowId],
-    (signal) => (rowId !== null ? queryRpc.getRow(rowId, signal) : Promise.resolve(null)),
+    [rowId, fallbackWb],
+    (signal) => (rowId !== null ? queryRpc.getRow(rowId, signal, fallbackWb) : Promise.resolve(null)),
   )
 }

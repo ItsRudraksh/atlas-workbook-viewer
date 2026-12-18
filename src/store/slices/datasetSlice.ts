@@ -1,37 +1,82 @@
 import type { StateCreator } from 'zustand'
 import type { AtlasStore } from '@/store'
-import type { DatasetSheetMeta, IngestSheetPreview } from '@/types/atlas'
-import { deleteEncryptedUploadSheet } from '@/lib/opfs'
-import { ingestRpc, queryRpc } from '@/workers/rpc'
+import type { DatasetSheetMeta, ServerWorkbook } from '@/types/atlas'
+import { atlasApi } from '@/lib/atlasApi'
 
 export interface UploadProgress {
   active: boolean
   stage: string
   pct: number
+  message?: string
   fileName?: string
 }
 
+export function mapWorkbooksToSheets(workbooks: ServerWorkbook[]): DatasetSheetMeta[] {
+  return workbooks.map((wb) => {
+    const lowerName = `${wb.displayName} ${wb.originalFilename}`.toLowerCase()
+    const direction = lowerName.includes('import') ? 'IMPORT' : 'EXPORT'
+    const chapter = lowerName.includes('ch30') || lowerName.includes('30')
+      ? '30'
+      : lowerName.includes('ch29') || lowerName.includes('29')
+        ? '29'
+        : 'OTHER'
+
+    const sheetLabel =
+      wb.sheets && wb.sheets.length > 0
+        ? wb.sheets.map((s) => s.name).join(', ')
+        : `${wb.sheetCount || 1} sheet(s)`
+
+    return {
+      id: wb.id,
+      fileName: wb.displayName || wb.originalFilename,
+      sheetName: sheetLabel,
+      fingerprint: wb.id,
+      direction,
+      chapter,
+      rows: wb.rowCount,
+      dateMin: null,
+      dateMax: null,
+      importedAt: wb.uploadedAt,
+      sourceType: 'upload',
+      warnings: [],
+    }
+  })
+}
+
 export interface DatasetSlice {
+  workbooks: ServerWorkbook[]
   sheets: DatasetSheetMeta[]
   activeSheetIds: string[]
   uploadProgress: UploadProgress
+  refreshWorkbooks: () => Promise<ServerWorkbook[]>
   setSheets: (sheets: DatasetSheetMeta[]) => void
+  toggleWorkbook: (workbookId: string) => Promise<void>
   toggleSheet: (sheetId: string) => void
   setActiveSheetIds: (ids: string[]) => void
+  deleteWorkbook: (workbookId: string) => Promise<void>
   removeSheet: (sheetId: string) => Promise<void>
-  previewWorkbook: (file: File) => Promise<IngestSheetPreview[]>
-  commitWorkbook: (file: File, selectedSheetNames: string[]) => Promise<{
-    added: number
-    skipped: number
-    addedCount: number
-    totalRows: number
-  }>
+  uploadServerWorkbook: (file: File) => Promise<ServerWorkbook>
 }
 
 export const createDatasetSlice: StateCreator<AtlasStore, [], [], DatasetSlice> = (set, get) => ({
+  workbooks: [],
   sheets: [],
   activeSheetIds: [],
   uploadProgress: { active: false, stage: '', pct: 0 },
+
+  refreshWorkbooks: async () => {
+    const workbooks = await atlasApi.listWorkbooks()
+    const sheets = mapWorkbooksToSheets(workbooks)
+    const activeIds = workbooks.filter((wb) => wb.active).map((wb) => wb.id)
+    set({
+      workbooks,
+      sheets,
+      activeSheetIds: activeIds,
+      explorerPage: 0,
+      query: { ...get().query, activeSheetIds: activeIds },
+    })
+    return workbooks
+  },
 
   setSheets: (sheets) => {
     const activeIds = sheets.map((s) => s.id)
@@ -42,77 +87,98 @@ export const createDatasetSlice: StateCreator<AtlasStore, [], [], DatasetSlice> 
     })
   },
 
-  toggleSheet: (sheetId) => {
-    const curr = get().activeSheetIds
-    const exists = curr.includes(sheetId)
-    const next = exists ? curr.filter((id) => id !== sheetId) : [...curr, sheetId]
+  toggleWorkbook: async (workbookId) => {
+    const existing = get().workbooks.find((w) => w.id === workbookId)
+    const nextActive = existing ? !existing.active : !get().activeSheetIds.includes(workbookId)
+    const updated = await atlasApi.toggleWorkbook(workbookId, nextActive)
+    const workbooks = get().workbooks.map((w) => (w.id === workbookId ? updated : w))
+    const sheets = mapWorkbooksToSheets(workbooks)
+    const activeIds = workbooks.filter((wb) => wb.active).map((wb) => wb.id)
     set({
-      activeSheetIds: next,
+      workbooks,
+      sheets,
+      activeSheetIds: activeIds,
       explorerPage: 0,
-      query: { ...get().query, activeSheetIds: next },
+      query: { ...get().query, activeSheetIds: activeIds },
     })
   },
 
+  toggleSheet: (sheetId) => {
+    void get().toggleWorkbook(sheetId)
+  },
+
   setActiveSheetIds: (ids) => {
+    const idSet = new Set(ids)
+    const workbooks = get().workbooks
+    // Optimistically update active state and sync changed workbooks to backend
+    const changed = workbooks.filter((wb) => wb.active !== idSet.has(wb.id))
+    const nextWorkbooks = workbooks.map((wb) => ({ ...wb, active: idSet.has(wb.id) }))
     set({
+      workbooks: nextWorkbooks,
+      sheets: mapWorkbooksToSheets(nextWorkbooks),
       activeSheetIds: ids,
       explorerPage: 0,
       query: { ...get().query, activeSheetIds: ids },
     })
-  },
-
-  removeSheet: async (sheetId) => {
-    const res = await queryRpc.removeSheet(sheetId)
-    await deleteEncryptedUploadSheet(sheetId)
-    const nextActive = get().activeSheetIds.filter((id) => id !== sheetId)
-    set({
-      sheets: res.sheets,
-      activeSheetIds: nextActive,
-      explorerPage: 0,
-      query: { ...get().query, activeSheetIds: nextActive },
-    })
-  },
-
-  previewWorkbook: async (file) => {
-    set({
-      uploadProgress: { active: true, stage: 'Inspecting workbook sheets…', pct: 25, fileName: file.name },
-    })
-    try {
-      const buffer = await file.arrayBuffer()
-      const existingFingerprints = get().sheets.map((s) => s.fingerprint)
-      const res = await ingestRpc.previewWorkbook(file.name, buffer, existingFingerprints)
-      set({ uploadProgress: { active: false, stage: '', pct: 100, fileName: file.name } })
-      return res.previews
-    } catch (err) {
-      set({ uploadProgress: { active: false, stage: '', pct: 0 } })
-      throw err
+    for (const wb of changed) {
+      void atlasApi.toggleWorkbook(wb.id, idSet.has(wb.id)).catch(() => {
+        void get().refreshWorkbooks()
+      })
     }
   },
 
-  commitWorkbook: async (file, selectedSheetNames) => {
+  deleteWorkbook: async (workbookId) => {
+    await atlasApi.deleteWorkbook(workbookId)
+    const workbooks = get().workbooks.filter((w) => w.id !== workbookId)
+    const sheets = mapWorkbooksToSheets(workbooks)
+    const activeIds = workbooks.filter((wb) => wb.active).map((wb) => wb.id)
     set({
-      uploadProgress: { active: true, stage: 'Importing selected sheets…', pct: 35, fileName: file.name },
+      workbooks,
+      sheets,
+      activeSheetIds: activeIds,
+      explorerPage: 0,
+      query: { ...get().query, activeSheetIds: activeIds },
+    })
+  },
+
+  removeSheet: async (sheetId) => {
+    await get().deleteWorkbook(sheetId)
+  },
+
+  uploadServerWorkbook: async (file) => {
+    set({
+      uploadProgress: {
+        active: true,
+        stage: 'Uploading',
+        pct: 5,
+        message: `Preparing ${file.name}…`,
+        fileName: file.name,
+      },
     })
     try {
-      const buffer = await file.arrayBuffer()
-      const appended = await queryRpc.importWorkbook(file.name, buffer, selectedSheetNames)
-      const mergedActive = Array.from(new Set([...get().activeSheetIds, ...appended.importedSheetIds]))
-
-      set({
-        sheets: appended.sheets,
-        activeSheetIds: mergedActive,
-        explorerPage: 0,
-        query: { ...get().query, activeSheetIds: mergedActive },
-        uploadProgress: { active: false, stage: '', pct: 100, fileName: file.name },
+      const uploaded = await atlasApi.uploadWorkbook(file, (ev) => {
+        set({
+          uploadProgress: {
+            active: true,
+            stage: ev.stage,
+            pct: ev.percent,
+            message: ev.message,
+            fileName: file.name,
+          },
+        })
       })
 
-      const skipped = appended.importedSheetIds.length - appended.addedCount
-      return {
-        added: appended.addedCount,
-        skipped,
-        addedCount: appended.addedCount,
-        totalRows: appended.totalRows,
-      }
+      await get().refreshWorkbooks()
+      set({
+        uploadProgress: {
+          active: false,
+          stage: 'Complete',
+          pct: 100,
+          message: 'Shared across all team members.',
+          fileName: file.name,
+        },
+      })
+      return uploaded
     } catch (err) {
       set({ uploadProgress: { active: false, stage: '', pct: 0 } })
       throw err
