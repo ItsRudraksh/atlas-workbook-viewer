@@ -119,10 +119,16 @@ export const queryRpc = {
     )
   },
 
-  appendSheets(sheets: { meta: DatasetSheetMeta; rows: CanonicalTradeRow[] }[]) {
-    return queryClient.call<{ sheets: DatasetSheetMeta[]; addedCount: number; totalRows: number }>(
-      'APPEND_SHEETS',
-      { sheets },
+  importWorkbook(fileName: string, buffer: ArrayBuffer, selectedSheetNames: string[]) {
+    return queryClient.call<{
+      sheets: DatasetSheetMeta[]
+      importedSheetIds: string[]
+      addedCount: number
+      totalRows: number
+    }>(
+      'IMPORT_WORKBOOK',
+      { fileName, buffer, selectedSheetNames },
+      [buffer],
     )
   },
 
@@ -212,14 +218,8 @@ export const queryRpc = {
     return queryClient.call<Uint8Array>('EXPORT_CSV', { kind, query, level, spec })
   },
 
-  async lock() {
-    try {
-      await queryClient.call<{ locked: boolean }>('LOCK')
-    } catch {
-      // Ignore if worker not initialized
-    } finally {
-      queryClient.terminate()
-    }
+  lock() {
+    queryClient.terminate()
   },
 }
 
@@ -229,13 +229,7 @@ export const ingestRpc = {
       previews: IngestSheetPreview[]
       warnings: string[]
       fileHash: string
-    }>('PREVIEW_WORKBOOK', { fileName, buffer, existingFingerprints })
-  },
-
-  parseWorkbook(fileName: string, buffer: ArrayBuffer, selectedSheetNames: string[]) {
-    return ingestClient.call<{
-      sheets: { meta: DatasetSheetMeta; rows: CanonicalTradeRow[] }[]
-    }>('PARSE_WORKBOOK', { fileName, buffer, selectedSheetNames })
+    }>('PREVIEW_WORKBOOK', { fileName, buffer, existingFingerprints }, [buffer])
   },
 
   terminate() {

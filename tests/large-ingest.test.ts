@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { MAX_FILE_BYTES, previewWorkbook, parseWorkbook } from '@/workers/ingest.worker'
+import { MAX_FILE_BYTES, previewWorkbook, parseWorkbook } from '@/lib/workbookIngest'
 import { MAX_UNCOMPRESSED_BYTES } from '@/lib/security'
 import { openStreamingXlsx } from '@/lib/streamXlsx'
 
